@@ -55,6 +55,8 @@ class EndpointIn(_In):
         Field(default_factory=list)                       # [] = all
     secret: Annotated[str, StringConstraints(min_length=16, max_length=200)] | None = None   # None on PUT: keep
     active: bool = True
+    #: M10-DESIGN 9.1: region of the receiving system (None = the deployment region)
+    region: Annotated[str, StringConstraints(pattern=r"^[a-z]{2,8}$")] | None = None
 
 
 class EndpointRecord(BaseModel):
@@ -67,6 +69,9 @@ class EndpointRecord(BaseModel):
     secret_set: bool = True
     pending: int = 0
     dead: int = 0
+    region: str | None = None
+    cross_region_signature_id: str | None = None
+    residency_ok: bool = True
     row_version: int
     created_at: datetime
 

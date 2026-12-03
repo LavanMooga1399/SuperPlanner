@@ -551,6 +551,7 @@ assert len(MFG_PERMISSIONS) == 253, len(MFG_PERMISSIONS)
 # M5: tokens, integration, organisations, audit (require_user; integration routes also one scope each)
 PROTECTED_M5 = frozenset({
     ("DELETE", "/integration/endpoints/{endpoint_id}"),
+    ("POST", "/integration/endpoints/{endpoint_id}/cross-region"),   # M10-DESIGN 9.1
     ("DELETE", "/orgs/{org_id}/members/{member_id}"),
     ("DELETE", "/tokens/{token_id}"),
     ("GET", "/audit/events"),
@@ -899,6 +900,7 @@ PROTECTED = PROTECTED | frozenset({("POST", "/orgs/{org_id}/network")})   # M9 O
 # M10-DESIGN 10: eDHR, deviations, CoA, UDI, labels and validation package routes (one permission each;
 # signed approvals = view + signature policy roles)
 MFG_PERMISSIONS_M10 = {
+    ("POST", "/mfg/plant/assistant-on"): "view",
     ("GET", "/mfg/dhr"): "view",
     ("GET", "/mfg/dhr/review-queue"): "view",
     ("GET", "/mfg/dhr/live"): "view",

@@ -40,6 +40,9 @@ def plant_settings(s: Any) -> dict[str, Any]:
 def put_plant_settings(ctx: Any, body: AssistantPlantSettings) -> dict[str, Any]:
     from ..api.mfg.services.common import audit, write_tx
 
+    from ..api.mfg.services.residency_m10 import guard_assistant_settings
+
+    guard_assistant_settings(ctx, body.assistant_enabled)            # M10-DESIGN 9.1
     with write_tx(ctx) as (s, plant):
         assert plant is not None
         plant.assistant_enabled = body.assistant_enabled

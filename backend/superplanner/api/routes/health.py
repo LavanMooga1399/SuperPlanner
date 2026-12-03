@@ -105,6 +105,9 @@ def readiness(ctx: AppContext, state: Any) -> dict[str, Any]:
             body["clock_skew_ms"] = round(measure_skew(ctx)[0], 1)
         except Exception:                              # pragma: no cover - diagnostics only
             body["clock_skew_ms"] = None
+        from ...orgs.residency import readiness as residency_ready   # M10-DESIGN 9.1 (reported)
+
+        body["residency"] = residency_ready(ctx.settings)
         if ctx.db.replica is not None:                 # reported, not a readiness condition
             lag = ctx.db.replica.lag()
             body["replica"] = {"status": "error" if lag is None else

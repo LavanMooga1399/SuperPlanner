@@ -106,6 +106,7 @@ def enable(ctx: AppContext, a: Any, body: Part11ModeInput) -> dict[str, Any]:
             return out.pending
         before = {"part11_mode": False}
         plant.part11_mode = True
+        plant.assistant_enabled = False          # M10-DESIGN 9.1: back on only by a signed plant.assistant_on
         plant.row_version += 1
         s.info["sp_part11"] = True
         esig.seed_policies(s)

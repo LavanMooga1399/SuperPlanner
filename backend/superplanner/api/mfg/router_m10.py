@@ -127,6 +127,17 @@ def _file(out: Any) -> Response:
     return _ok(out)
 
 
+# ---------------------------------------------------------------- M10-DESIGN 9.1 residency decisions
+
+@router.post("/plant/assistant-on", dependencies=P("view"))
+def assistant_on(body: SignInput, a: Act = Depends(act), ctx: AppContext = Depends(get_ctx)) -> JSONResponse:
+    """Signed `plant.assistant_on` (owner / plant_admin by policy)."""
+    from .services import residency_m10
+
+    out = residency_m10.assistant_on(ctx, a, body)
+    return _ok(out, 202 if out.get("status") == "pending_signatures" else 200)
+
+
 # ---------------------------------------------------------------- D1-D10 eDHR
 
 @router.get("/dhr", dependencies=P("view"))

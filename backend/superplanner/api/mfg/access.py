@@ -209,6 +209,10 @@ async def mfg_principal(request: Request, ctx: AppContext = Depends(get_ctx)) ->
                          permissions_of(list(roles)), kind=kind)
         bind_owner(target)
     workspace_guard(request.url.path, request.method, p.kind)
+    if getattr(ctx.settings, "sp_region", None):          # M10-DESIGN 9.1: this deployment serves its region only
+        from ...orgs.residency import check_workspace
+
+        await run_in_threadpool(check_workspace, ctx, p.owner_id)
     if scopes is not None:
         from dataclasses import replace
 

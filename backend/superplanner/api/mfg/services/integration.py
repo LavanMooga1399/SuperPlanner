@@ -604,7 +604,20 @@ def endpoint_record(s: Session, r: IntEndpointRow) -> dict[str, Any]:
                          .group_by(IntDeliveryRow.status)).all())
     return {"id": r.id, "name": r.name, "url": r.url, "event_types": list(r.event_types or []), "active": r.active,
             "cursor": int(r.cursor), "secret_set": bool(r.secret_enc), "pending": int(cnt.get("pending", 0)),
-            "dead": int(cnt.get("dead", 0)), "row_version": r.row_version, "created_at": as_utc(r.created_at)}
+            "dead": int(cnt.get("dead", 0)), "region": r.region,
+            "cross_region_signature_id": r.cross_region_signature_id, "residency_ok": _residency_ok(s, r),
+            "row_version": r.row_version, "created_at": as_utc(r.created_at)}
+
+
+def _residency_ok(s: Session, r: IntEndpointRow) -> bool:
+    """M10-DESIGN 9.1: endpoint region = the organisation's, or a signed cross-region exception."""
+    from ....orgs.residency import endpoint_allowed, org_region
+    from .m10common import ctx_of
+
+    ctx = ctx_of(s)
+    if ctx is None or not getattr(ctx.settings, "sp_region", None):
+        return True
+    return endpoint_allowed(ctx.settings, org_region(ctx, s), r.region, r.cross_region_signature_id)
 
 
 def list_endpoints(ctx: AppContext) -> dict[str, Any]:
@@ -632,7 +645,7 @@ def create_endpoint(ctx: AppContext, inp: Any) -> dict[str, Any]:
         now = utcnow()
         r = IntEndpointRow(id=new_id("iep_"), name=inp.name, url=inp.url, event_types=list(inp.event_types),
                            secret_enc=enc, active=inp.active, cursor=int(seq), row_version=1, created_at=now,
-                           updated_at=now)
+                           updated_at=now, region=inp.region, cross_region_signature_id=None)
         s.add(r)
         s.flush()
         audit(s, "integration_endpoint", r.id, "create", {"url": r.url})
@@ -650,6 +663,8 @@ def update_endpoint(ctx: AppContext, endpoint_id: str, inp: Any, if_match: str |
         r = repo.get_row(s, IntEndpointRow, endpoint_id, what="Endpoint", lock=True)
         check_version(r, if_match)
         r.name, r.url, r.event_types, r.active = inp.name, inp.url, list(inp.event_types), inp.active
+        if inp.region != r.region:                       # a new region needs a new cross-region decision
+            r.region, r.cross_region_signature_id = inp.region, None
         if enc:
             r.secret_enc = enc
         touch(r)
@@ -715,6 +730,9 @@ def _deliver_endpoint(ctx: AppContext, eid: str, post: Any, now: datetime | None
             with read_tx(ctx) as s:
                 ep = s.get(IntEndpointRow, eid)
                 if ep is None or not ep.active:
+                    return out
+                if not _residency_ok(s, ep):             # M10-DESIGN 9.1: refused, events stay pending
+                    out["refused"] = 1
                     return out
                 url, secret = ep.url, crypto.decrypt(ctx.settings.secrets_keys, ep.secret_enc)
                 plant = _plant_ref(s)

@@ -12,6 +12,8 @@ from ..api.context import AppContext, get_ctx
 from ..api.mfg.access import mfg_principal, require_integration
 from ..api.mfg.router_m2 import Id, Limit, Offset, _if_match, _ok
 from ..api.mfg.services import integration as svc
+from ..api.mfg.services.qa_common import act as _act
+from ..qa.model_m10 import SignInput as _SignIn
 from .model import EndpointIn, MappingProfileIn, ReconciliationIn, SettingsIn, ValueMapsIn
 
 router = APIRouter(prefix="/integration", tags=["integration"])
@@ -46,6 +48,16 @@ def create_endpoint(body: EndpointIn, ctx: AppContext = Depends(get_ctx)) -> JSO
 def update_endpoint(endpoint_id: str, body: EndpointIn, if_match: str | None = _if_match(),
                     ctx: AppContext = Depends(get_ctx)) -> JSONResponse:
     return _ok(svc.update_endpoint(ctx, endpoint_id, body, if_match))
+
+
+@router.post("/endpoints/{endpoint_id}/cross-region", dependencies=ADMIN)
+def endpoint_cross_region(endpoint_id: str, body: _SignIn, a: Any = Depends(_act),
+                          ctx: AppContext = Depends(get_ctx)) -> JSONResponse:
+    """M10-DESIGN 9.1: signed `int_endpoint.cross_region` exception for an endpoint outside the data region."""
+    from ..api.mfg.services import residency_m10
+
+    out = residency_m10.endpoint_cross_region(ctx, a, endpoint_id, body)
+    return _ok(out, 202 if out.get("status") == "pending_signatures" else 200)
 
 
 @router.delete("/endpoints/{endpoint_id}", status_code=204, dependencies=ADMIN)
