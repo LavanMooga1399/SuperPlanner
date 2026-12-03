@@ -19,7 +19,9 @@ name: superplanner
 
 x-backend-env: &backend-env
   APP_ENV: production
-  DATABASE_URL: postgresql+psycopg://${SP_DB_APP_USER:-superplanner_app}:${SP_DB_APP_PASSWORD:?set SP_DB_APP_PASSWORD in .env}@db:5432/${POSTGRES_DB:-superplanner}
+  # HA profile (M10-DESIGN 9.2): SP_DB_HOSTS= (empty) and
+  # SP_DB_URL_QUERY=?host=db:5432&host=db-replica:5432&target_session_attrs=read-write -> libpq multi-host failover
+  DATABASE_URL: postgresql+psycopg://${SP_DB_APP_USER:-superplanner_app}:${SP_DB_APP_PASSWORD:?set SP_DB_APP_PASSWORD in .env}@${SP_DB_HOSTS-db:5432}/${POSTGRES_DB:-superplanner}${SP_DB_URL_QUERY:-}
   JOB_BACKEND: queue
   LOG_FORMAT: ${LOG_FORMAT:-json}
 
@@ -39,6 +41,9 @@ services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
+    # HA profile: SP_SYNC_STANDBY='FIRST 1 (replica1)' makes commits wait for the replica (RPO 0); empty = async
+    command: ["postgres", "-c", "wal_level=replica", "-c", "max_wal_senders=10",
+              "-c", "synchronous_standby_names=${SP_SYNC_STANDBY:-}"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-superplanner}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
@@ -50,10 +55,13 @@ services:
       SP_DB_OWNER_PASSWORD: ${SP_DB_OWNER_PASSWORD:?set SP_DB_OWNER_PASSWORD in .env}
       SP_DB_APP_USER: ${SP_DB_APP_USER:-superplanner_app}
       SP_DB_APP_PASSWORD: ${SP_DB_APP_PASSWORD:?set SP_DB_APP_PASSWORD in .env}
+      SP_REPL_USER: ${SP_REPL_USER:-replicator}
+      SP_REPL_PASSWORD: ${SP_REPL_PASSWORD:-}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./backend/scripts/pg_setup_roles.sql:/sp/pg_setup_roles.sql:ro
       - ./backend/scripts/docker-initdb-roles.sh:/docker-entrypoint-initdb.d/50-superplanner-roles.sh:ro
+      - ./backend/scripts/ha/primary-init.sh:/docker-entrypoint-initdb.d/60-superplanner-replication.sh:ro
     ports:
       - "127.0.0.1:${DB_PORT:-5432}:5432"
     healthcheck:
@@ -61,6 +69,32 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    networks: [backend]
+
+  # HA profile (`docker compose --profile ha up -d`, docs/DEPLOY.md "HA failover drill"): synchronous streaming
+  # replica; backend/scripts/ha/failover_drill.py kills `db`, promotes this one and measures RTO / RPO.
+  db-replica:
+    image: postgres:16-alpine
+    profiles: [ha]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-superplanner}
+      SP_REPL_USER: ${SP_REPL_USER:-replicator}
+      SP_REPL_PASSWORD: ${SP_REPL_PASSWORD:-}
+      PRIMARY_HOST: db
+    entrypoint: ["/bin/sh", "/sp/replica-entrypoint.sh"]
+    volumes:
+      - pgdata-replica:/var/lib/postgresql/data
+      - ./backend/scripts/ha/replica-entrypoint.sh:/sp/replica-entrypoint.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 40
     networks: [backend]
 
   migrate:
@@ -163,3 +197,4 @@ networks:
 
 volumes:
   pgdata:
+  pgdata-replica:
