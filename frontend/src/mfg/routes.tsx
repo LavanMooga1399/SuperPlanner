@@ -112,6 +112,7 @@ import { BatchPackPage, BatchPacksPage, CoaPage, CoasPage } from "./coa/CoaPages
 import { LabelsPage as GxpLabelsPage } from "./labels/LabelPages";
 import { TemplatePage } from "./labels/TemplatePage";
 import { LabelJobPage, LabelJobsPage } from "./labels/JobPages";
+import { UdiPage } from "./udi/UdiPage";
 import { useAccess } from "./lib/permissions";
 import { FloorBatch } from "./floor/FloorBatch";
 import { FloorDowntime } from "./floor/FloorDowntime";
@@ -376,6 +377,7 @@ export const mfgRoutes: RouteObject[] = [
       { path: "batch-packs", element: <BatchPacksPage /> },
       { path: "batch-packs/:packId", element: <Keyed param="packId">{(k) => <BatchPackPage key={k} />}</Keyed> },
       { path: "labels", element: <GxpLabelsPage /> },
+      { path: "udi", element: <UdiPage /> },
       { path: "labels/templates/:templateId", element: <Keyed param="templateId">{(k) => <TemplatePage key={k} />}</Keyed> },
       { path: "labels/jobs", element: <LabelJobsPage /> },
       { path: "labels/jobs/:jobId", element: <Keyed param="jobId">{(k) => <LabelJobPage key={k} />}</Keyed> },

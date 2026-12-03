@@ -35,6 +35,9 @@ export const TILE_NAMES: Record<string, { name: string; help: string }> = {
   net_shortages: { name: tr("net.tile.short"), help: tr("net.tile.shortHelp") },
   tariff_milestones: { name: tr("net.tile.milestones"), help: tr("net.tile.milestonesHelp") },
   mps_attainment: { name: tr("net.tile.mps"), help: tr("net.tile.mpsHelp") },
+  // M10 11
+  dhr_queue: { name: tr("gxp.tile.dhr"), help: tr("gxp.tile.dhrHelp") },
+  label_recon_open: { name: tr("gxp.tile.labels"), help: tr("gxp.tile.labelsHelp") },
 };
 
 export function orderedTiles(tiles: Record<string, DashboardTile>): [string, DashboardTile][] {

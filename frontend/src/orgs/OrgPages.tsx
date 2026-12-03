@@ -37,6 +37,7 @@ import { ROLE_HELP, ROLE_LABEL } from "../mfg/lib/permissions";
 import { useLoad } from "../mfg/lib/useMfg";
 import { switchWorkspace } from "../mfg/lib/workspace";
 import "./orgs.css";
+import { OrgAuditTab, ResidencyTab } from "./OrgGxpTabs";
 import { formatDateTime } from "../lib/locale";
 import { PageHeader } from "../components/PageHeader";
 import { t, t as tr } from "../lib/i18n";
@@ -203,7 +204,7 @@ export function OrgListPage() {
   );
 }
 
-type Tab = "overview" | "dashboard" | "plants" | "members" | "publish" | "settings";
+type Tab = "overview" | "dashboard" | "plants" | "members" | "publish" | "settings" | "residency" | "audit";
 
 export function OrgPage({ tab }: { tab: Tab }) {
   const { org: orgId = "" } = useParams();
@@ -215,13 +216,16 @@ export function OrgPage({ tab }: { tab: Tab }) {
   if (org.loading && !o) return <Spinner />;
   if (!o) return <MfgError error={org.error} onRetry={org.reload} />;
   const admin = o.my_role === "org_admin";
-  const tabs: { key: Tab; label: string; admin?: boolean }[] = [
+  const auditor = admin || o.my_role === "org_auditor";
+  const tabs: { key: Tab; label: string; admin?: boolean; auditor?: boolean }[] = [
     { key: "overview", label: tr("account.orgPages.str.overview") },
     { key: "dashboard", label: tr("account.orgPages.str.dashboard") },
     { key: "plants", label: tr("account.orgPages.str.plants") },
     { key: "members", label: tr("account.orgPages.str.people"), admin: true },
     { key: "publish", label: tr("account.orgPages.str.masterData"), admin: true },
     { key: "settings", label: tr("account.orgPages.str.settings"), admin: true },
+    { key: "residency", label: t("gxp.org.tab.residency"), auditor: true },
+    { key: "audit", label: t("gxp.org.tab.audit"), auditor: true },
   ];
   return (
     <div className="org-page col gap-lg" data-testid="org-page" data-slug={o.slug}>
@@ -231,7 +235,7 @@ export function OrgPage({ tab }: { tab: Tab }) {
       <PageHeader title={o.name} />
       <nav className="tabs" aria-label={t("account.orgPages.aria.organisationSections")}>
         {tabs
-          .filter((t) => admin || !t.admin)
+          .filter((t) => (t.auditor ? auditor : admin || !t.admin))
           .map((t) => (
             <NavLink key={t.key} to={`/orgs/${encodeURIComponent(o.id)}${t.key === "overview" ? "" : `/${t.key}`}`} end className={({ isActive }) => `tab${isActive ? " active" : ""}`} data-testid={`org-tab-${t.key}`}>
               {t.label}
@@ -244,6 +248,8 @@ export function OrgPage({ tab }: { tab: Tab }) {
       {tab === "members" && admin ? <MembersTab org={o} /> : null}
       {tab === "publish" && admin ? <PublishTab org={o} /> : null}
       {tab === "settings" && admin ? <SettingsTab org={o} onSaved={org.setData} /> : null}
+      {tab === "residency" && auditor ? <ResidencyTab org={o} /> : null}
+      {tab === "audit" && auditor ? <OrgAuditTab org={o} /> : null}
     </div>
   );
 }
@@ -622,6 +628,7 @@ function MembersTab({ org }: { org: Org }) {
             <select id="mb-role" className="select" value={role} onChange={(e) => setRole(e.target.value as OrgRole)}>
               <option value="org_member">{tr("account.orgPages.text.member")}</option>
               <option value="org_admin">{tr("account.orgPages.text.adminManagesPlantsAndPeople")}</option>
+              <option value="org_auditor">{t("gxp.org.role.auditorLong")}</option>
             </select>
           </div>
           <button type="submit" className="btn primary" disabled={busy || !email.includes("@")} data-testid="member-add">
@@ -674,6 +681,7 @@ function MembersTab({ org }: { org: Org }) {
               <select className="select sm" aria-label={t("account.orgPages.aria.roleOf", { email: m.user.email ?? "" })} value={m.org_role} disabled={busy} onChange={(e) => void act(() => updateOrgMember(org.id, m.id, { org_role: e.target.value as OrgRole }))}>
                 <option value="org_member">{t("account.orgPages.text.member")}</option>
                 <option value="org_admin">{t("account.orgPages.text.admin")}</option>
+                <option value="org_auditor">{t("gxp.org.role.auditor")}</option>
               </select>
             ),
           },

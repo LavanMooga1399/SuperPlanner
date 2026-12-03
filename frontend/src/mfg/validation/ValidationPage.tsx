@@ -23,6 +23,10 @@ import { needsText, useCan } from "../lib/permissions";
 import { useDebounced, useLoad } from "../lib/useMfg";
 import { usePersonName } from "../qa/common";
 import { Chip, Segmented } from "../forecast/shared";
+import { useSearchParams } from "react-router";
+import { EvidenceView, IqView, PackagesView } from "./ValPackages";
+
+type ValTab = "matrix" | "packages" | "iq" | "evidence";
 
 const RISK = {
   high: { label: "plan.val.risk.high", tone: "danger", icon: "alert" },
@@ -38,6 +42,22 @@ const RESULT = {
 
 export function ValidationPage() {
   const canView = useCan("validation_view");
+  const [params, setParams] = useSearchParams();
+  const tab = (["packages", "iq", "evidence"].includes(params.get("tab") ?? "") ? params.get("tab") : "matrix") as ValTab;
+  const tabs = (
+    <Segmented<ValTab>
+      value={tab}
+      onChange={(v) => setParams(v === "matrix" ? {} : { tab: v }, { replace: true })}
+      label={t("gxp.val.aria.tabs")}
+      options={[
+        { value: "matrix", label: t("gxp.val.tab.matrix") },
+        { value: "packages", label: t("gxp.val.tab.packages") },
+        { value: "iq", label: t("gxp.val.tab.iq") },
+        { value: "evidence", label: t("gxp.val.tab.evidence") },
+      ]}
+      testId="val-tabs"
+    />
+  );
   useEffect(() => {
     document.title = t("plan.val.title");
   }, []);
@@ -98,6 +118,14 @@ export function ValidationPage() {
         <Banner tone="warn">{needsText("validation_view")}</Banner>
       </div>
     );
+  if (tab !== "matrix")
+    return (
+      <div className="col gap-lg" data-testid="val-page">
+        <PageHeader title={t("plan.val.title")} description={t("gxp.val.desc")} />
+        {tabs}
+        {tab === "packages" ? <PackagesView /> : tab === "iq" ? <IqView /> : <EvidenceView />}
+      </div>
+    );
   return (
     <div className="col gap-lg" data-testid="val-page">
       <PageHeader
@@ -115,6 +143,7 @@ export function ValidationPage() {
           </>
         }
       />
+      {tabs}
       <MfgError error={err} />
       <MfgError error={tm.error} onRetry={tm.reload} />
       {tm.loading && !m ? <Spinner /> : null}

@@ -80,7 +80,7 @@ export interface TokenCreated extends ApiToken {
 }
 
 // ---------------------------------------------------------------- 3.4 organisations
-export type OrgRole = "org_admin" | "org_member";
+export type OrgRole = "org_admin" | "org_member" | "org_auditor";
 
 export interface Org {
   id: EntityId;

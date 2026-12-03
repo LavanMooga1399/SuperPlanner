@@ -187,7 +187,6 @@ export const mfgPaths = {
   labelJob: (id: string) => `${MFG}/labels/jobs/${enc(id)}`,
   udi: (tab?: "devices" | "exports") => `${MFG}/udi${tab === "exports" ? "?tab=exports" : ""}`,
   validationTab: (tab: string) => `${MFG}/validation?tab=${enc(tab)}`,
-  plantTemplate: () => `${MFG}/plant-template`,
 };
 
 /** M 11.1 `isMfgPath`. */

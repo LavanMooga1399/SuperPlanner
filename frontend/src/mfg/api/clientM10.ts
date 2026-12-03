@@ -4,7 +4,7 @@
  * actions go through `signedAction` (M7 4.2: 202 = a step signature waits for the next signer); regulated writes carry
  * the Part 11 change reason (`X-SP-Change-Reason`) and If-Match.
  */
-import { ifMatch, mfgDownload, mfgRequest, mfgUpload, v1Download, v1Request, type QueryParams } from "./client";
+import { ifMatch, mfgDownload, mfgRequest, v1Download, v1Request, type QueryParams } from "./client";
 import { reasonHeaders, signedAction } from "./clientM7";
 import type { SignatureInput } from "./typesM7";
 import type {
@@ -33,7 +33,6 @@ import type {
   LabelTemplateInput,
   M10List,
   M10Page,
-  PlantTemplateApplyResult,
   PrintEventInput,
   PrintJob,
   PrintJobInput,
@@ -172,5 +171,3 @@ export const listOrgAudit = (org: string, query: Q = {}, signal?: AbortSignal) =
 export const downloadOrgAudit = (org: string, query: Q = {}) => v1Download(`/orgs/${enc(org)}/audit`, q({ ...query, format: "csv" }), `audit-${org}.csv`);
 
 // ---------------------------------------------------------------- plant template (9.4; route not in the S0 table - UI interpretation)
-export const exportPlantTemplate = () => mfgDownload("/plant/template", undefined, "plant-template.json");
-export const applyPlantTemplate = (file: File, reason: string) => mfgUpload<PlantTemplateApplyResult>("/plant/template/apply", file, { reason });

@@ -82,6 +82,8 @@ const router = createBrowserRouter([
               { path: "orgs/:org/members", element: <OrgPage tab="members" /> },
               { path: "orgs/:org/publish", element: <OrgPage tab="publish" /> },
               { path: "orgs/:org/settings", element: <OrgPage tab="settings" /> },
+              { path: "orgs/:org/residency", element: <OrgPage tab="residency" /> },
+              { path: "orgs/:org/audit", element: <OrgPage tab="audit" /> },
               { path: "*", element: <NotFound /> },
             ],
           },
