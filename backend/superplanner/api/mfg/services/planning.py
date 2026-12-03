@@ -141,13 +141,37 @@ def put_packaging(ctx: AppContext, a: Any, item_id: str, body: Any, if_match: st
         if row.order_pack_level and row.order_pack_level not in levels:
             raise ApiError(409, "MFG_PACK_INVALID", f"The order pack level {row.order_pack_level!r} must stay defined.",
                            {"order_pack_level": row.order_pack_level})
-        s.execute(delete(MfgItemPackagingRow).where(MfgItemPackagingRow.item_id == item_id))
         now = utcnow()
+        # M10: levels are updated in place (UDI device records reference them); a removed level with a device
+        # record is refused, and the GTIN of a level with a device record follows that record (PUT /udi/devices)
+        from ..db_models_m10 import UdiDeviceRecordRow
+
+        existing = {x.level: x for x in s.execute(select(MfgItemPackagingRow).where(
+            MfgItemPackagingRow.item_id == item_id)).scalars()}
+        udi = {u.packaging_id: u for u in s.execute(select(UdiDeviceRecordRow).where(
+            UdiDeviceRecordRow.item_id == item_id)).scalars()}
+        for lvl, x in existing.items():
+            if lvl not in levels:
+                if x.id in udi:
+                    raise ApiError(409, "UDI_LEVEL_IN_USE", f"Packaging level {lvl!r} has a UDI device record.",
+                                   {"level": lvl, "udi_id": udi[x.id].id})
+                s.delete(x)
+        s.flush()
         for lv in body.levels:
-            s.add(MfgItemPackagingRow(id=new_id("pkg_"), item_id=item_id, level=lv.level,
-                                      seq=PACK_LEVELS.index(lv.level) + 1, code=lv.code, qty_base=lv.qty_base,
-                                      gtin=lv.gtin, weight_kg=lv.weight_kg, row_version=1, created_at=now,
-                                      updated_at=now))
+            x = existing.get(lv.level)
+            if x is None:
+                s.add(MfgItemPackagingRow(id=new_id("pkg_"), item_id=item_id, level=lv.level,
+                                          seq=PACK_LEVELS.index(lv.level) + 1, code=lv.code, qty_base=lv.qty_base,
+                                          gtin=lv.gtin, weight_kg=lv.weight_kg, row_version=1, created_at=now,
+                                          updated_at=now))
+                continue
+            u = udi.get(x.id)
+            if u is not None and lv.gtin and lv.gtin.zfill(14) != u.gtin:
+                raise ApiError(409, "UDI_GTIN_IN_USE", f"The GTIN of level {lv.level!r} is managed by its UDI device "
+                               "record.", {"level": lv.level, "gtin": u.gtin})
+            x.seq, x.code, x.qty_base, x.weight_kg = PACK_LEVELS.index(lv.level) + 1, lv.code, lv.qty_base, lv.weight_kg
+            x.gtin = u.gtin if u is not None else lv.gtin
+            x.updated_at = now
         touch(row)
         s.flush()
         rec = _packaging_record(s, item_id)

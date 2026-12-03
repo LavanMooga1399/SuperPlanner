@@ -159,6 +159,11 @@ def update(ctx: AppContext, cr_id: str, inp: Any, if_match: str | None) -> dict[
 
 def _unlock_all(s: Session, r: MfgChangeRequestRow) -> None:
     for i in _items(s, r.id):
+        if i.doc_type == "label":                        # M10 7.2: label templates (no item / lock column)
+            from .labels import eco_unlock
+
+            eco_unlock(s, r, i)
+            continue
         model, _w = DOC[i.doc_type]
         d = s.get(model, i.doc_id)
         if d is not None and d.locked_by_cr_id == r.id:
@@ -195,6 +200,14 @@ def add_item(ctx: AppContext, cr_id: str, inp: Any, if_match: str | None) -> dic
         if if_match is not None:
             check_version(r, if_match)
         _draft(r, "add_item")
+        if inp.doc_type == "label":                      # M10 7.2
+            from .labels import eco_add
+
+            eco_add(s, r, inp)
+            touch(r)
+            s.flush()
+            audit(s, "eco", r.id, "add_item", {"doc_type": "label", "doc_id": inp.doc_id})
+            return record(s, r)
         model, what = DOC[inp.doc_type]
         d = repo.get_row(s, model, inp.doc_id, what=what, lock=True)
         if d.status != "draft":
@@ -239,11 +252,16 @@ def delete_item(ctx: AppContext, cr_id: str, item_id: str, if_match: str | None)
                                                              MfgChangeRequestItemRow.id == item_id)).scalars().first()
         if it is None:
             raise not_found("Change request item", item_id)
-        model, _w = DOC[it.doc_type]
-        d = s.get(model, it.doc_id)
-        if d is not None and d.locked_by_cr_id == r.id:
-            d.locked_by_cr_id = None
-            touch(d)
+        if it.doc_type == "label":
+            from .labels import eco_unlock
+
+            eco_unlock(s, r, it)
+        else:
+            model, _w = DOC[it.doc_type]
+            d = s.get(model, it.doc_id)
+            if d is not None and d.locked_by_cr_id == r.id:
+                d.locked_by_cr_id = None
+                touch(d)
         s.delete(it)
         touch(r)
         s.flush()
@@ -259,7 +277,12 @@ def act(ctx: AppContext, cr_id: str, name: str, note: str, if_match: str | None,
         a: Any = None, signature: Any = None) -> dict[str, Any]:
     from . import esig
 
-    auth = esig.authenticate(ctx, a, "eco", "approve", signature) if name == "approve" and a is not None else None
+    action = "approve"
+    if name == "approve":                               # M10 7: ECOs with label templates sign eco.approve_label
+        with read_tx(ctx) as s0:
+            if any(i.doc_type == "label" for i in _items(s0, cr_id)):
+                action = "approve_label"
+    auth = esig.authenticate(ctx, a, "eco", action, signature) if name == "approve" and a is not None else None
 
     def fn(s: Session) -> dict[str, Any]:
         r = _get(s, cr_id, lock=True)
@@ -280,7 +303,7 @@ def act(ctx: AppContext, cr_id: str, name: str, note: str, if_match: str | None,
                 raise ApiError(409, "ECO_SELF_APPROVAL", "A change request cannot be approved by the person who "
                                "submitted it.", {"submitted_by": r.submitted_by})
             if a is not None:                          # M7-DESIGN 4.3: signed in Part 11 plants
-                out = esig.sign(s, a, auth, "eco", r.id, "approve", signature)
+                out = esig.sign(s, a, auth, "eco", r.id, action, signature)
                 if out.pending is not None:
                     return out.pending
             r.approved_by, r.approved_at = me, now
@@ -321,6 +344,15 @@ def implement_in_session(s: Session, r: MfgChangeRequestRow) -> dict[str, Any]:
     try:
         ds = repo.load_dataset(s)
         for k, it in enumerate(items):
+            if it.doc_type == "label":                   # M10 7.2: the template version becomes approved
+                from .labels import eco_implement
+
+                try:
+                    released.append(eco_implement(s, r, it, eff))
+                except ApiError as exc:
+                    issues.append({"doc_id": it.doc_id, "doc_type": "label", "code": exc.code,
+                                   "message": exc.message})
+                continue
             model, what = DOC[it.doc_type]
             d = s.get(model, it.doc_id, with_for_update=True)
             if d is None or d.status != "draft":
@@ -352,6 +384,8 @@ def implement_in_session(s: Session, r: MfgChangeRequestRow) -> dict[str, Any]:
                        "nothing was released.", {"issues": issues[:100]})
     flags = _dispositions(s, r, items, eff)
     for it in items:
+        if it.doc_type == "label":
+            continue
         model, _w = DOC[it.doc_type]
         d = s.get(model, it.doc_id)
         if d is not None:
@@ -472,6 +506,8 @@ def impact(ctx: AppContext, cr_id: str) -> dict[str, Any]:
         delta, removed_all = [], set()
         parents = []
         for it in items:
+            if it.doc_type == "label":
+                continue
             model, _w = DOC[it.doc_type]
             d = s.get(model, it.doc_id)
             if d is None:

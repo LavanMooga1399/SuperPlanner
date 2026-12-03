@@ -114,7 +114,7 @@ class Disposition(MfgModel):
 
 
 class ChangeRequestItemInput(MfgModel):
-    doc_type: Literal["bom", "routing"]
+    doc_type: Literal["bom", "routing", "label"]     # M10: label = a draft label template version
     doc_id: EntityId                                # a draft
     supersedes_doc_id: EntityId | None = None
     disposition: Disposition = Field(default_factory=Disposition)

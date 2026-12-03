@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import zlib
 from dataclasses import dataclass, field
+from typing import Any
 
 from . import doc as D
 from .pdfa import OUTPUT_CONDITION, pdf_date, srgb_icc, xmp
@@ -343,6 +344,18 @@ def render(d: D.Document) -> tuple[bytes, list[dict[str, str]]]:
     for b in d.blocks:
         lay.block(b)
     lay.furniture()
+    return _emit(lay.pages, lay.fonts, lay.w, lay.h, d.title, d.created_at, d.content_sha256)
+
+
+def _emit(pages: list[list[bytes]], fonts_: "_Fonts", pw: float, ph: float, title: str, created_at: Any,
+          content_sha256: str) -> tuple[bytes, list[dict[str, str]]]:
+    class _L:
+        pass
+
+    lay = _L()
+    lay.pages, lay.fonts, lay.w, lay.h = pages, fonts_, pw, ph
+    d = _L()
+    d.title, d.created_at, d.content_sha256 = title, created_at, content_sha256
     w = _Writer()
     catalog, pages_n = w.reserve(), w.reserve()
     meta = w.stream("/Type /Metadata /Subtype /XML",
@@ -386,6 +399,119 @@ def render(d: D.Document) -> tuple[bytes, list[dict[str, str]]]:
     warnings = [{"code": GLYPH_MISSING, "chars": "".join(sorted(lay.fonts.missing)),
                  "message": f"{len(lay.fonts.missing)} character(s) printed as '?'"}] if lay.fonts.missing else []
     return data, warnings
+
+
+class Canvas:
+    """Free placement (labels): coordinates in points from the top-left corner of each page."""
+
+    def __init__(self, width_pt: float, height_pt: float) -> None:
+        self.w, self.h = width_pt, height_pt
+        self.fonts = _Fonts()
+        self.pages: list[list[bytes]] = []
+
+    def page(self) -> None:
+        self.pages.append([])
+
+    def _rot(self, x: float, y: float, rotation: int) -> bytes:
+        """q + cm placing the local origin at (x, y-from-top), rotated clockwise by `rotation` degrees."""
+        import math
+
+        a = -math.radians(rotation)
+        c, s_ = round(math.cos(a), 6), round(math.sin(a), 6)
+        return f"q {_num(c)} {_num(s_)} {_num(-s_)} {_num(c)} {_num(x)} {_num(self.h - y)} cm".encode()
+
+    def text(self, x: float, y: float, text: str, size: float, bold: bool = False, rotation: int = 0) -> None:
+        t = self.fonts.clean(text, bold)
+        if not t:
+            return
+        key = b"F2" if bold else b"F1"
+        self.pages[-1].append(self._rot(x, y, rotation) + b" BT /" + key + f" {_num(size)} Tf 0 {_num(-size)} Td "
+                              .encode() + self.fonts.show(t, bold) + b" Tj ET Q")
+
+    def rect(self, x: float, y: float, w: float, h: float, line: float = 0.5, fill: bool = False,
+             rotation: int = 0) -> None:
+        op = "f" if fill else f"{_num(line)} w S"
+        self.pages[-1].append(self._rot(x, y, rotation) + f" 0 {_num(-h)} {_num(w)} {_num(h)} re {op} Q".encode())
+
+    def modules(self, x: float, y: float, module: float, matrix: list[list[int]], row_h: float | None = None,
+                rotation: int = 0) -> None:
+        rh = row_h or module
+        ops = [self._rot(x, y, rotation).decode()]
+        for r, line in enumerate(matrix):
+            c = 0
+            while c < len(line):
+                if line[c]:
+                    s0 = c
+                    while c < len(line) and line[c]:
+                        c += 1
+                    ops.append(f"{_num(s0 * module)} {_num(-(r + 1) * rh)} {_num((c - s0) * module)} {_num(rh)} re")
+                else:
+                    c += 1
+        ops.append("f Q")
+        self.pages[-1].append(" ".join(ops).encode())
+
+    def path(self, x: float, y: float, scale: float, d: str, rotation: int = 0) -> bool:
+        """SVG path data (M L H V C Z, absolute and relative) filled; False when other commands occur."""
+        import re
+
+        toks = re.findall(r"[MmLlHhVvCcZz]|-?\d*\.?\d+(?:[eE][-+]?\d+)?", d)
+        if re.search(r"[AaSsQqTt]", d):
+            return False
+        ops = [self._rot(x, y, rotation).decode()]
+        cx = cy = sx = sy = 0.0
+        cmd, i = "M", 0
+
+        def num() -> float:
+            nonlocal i
+            v = float(toks[i])
+            i += 1
+            return v
+
+        def pt(px: float, py: float) -> str:
+            return f"{_num(px * scale)} {_num(-py * scale)}"
+
+        while i < len(toks):
+            if re.fullmatch(r"[A-Za-z]", toks[i]):
+                cmd = toks[i]
+                i += 1
+                if cmd in "Zz":
+                    ops.append("h")
+                    cx, cy = sx, sy
+                continue
+            rel = cmd.islower()
+            k = cmd.upper()
+            if k in "ML":
+                nx, ny = num(), num()
+                if rel:
+                    nx, ny = cx + nx, cy + ny
+                ops.append(f"{pt(nx, ny)} {'m' if k == 'M' else 'l'}")
+                cx, cy = nx, ny
+                if k == "M":
+                    sx, sy = cx, cy
+                    cmd = "l" if rel else "L"
+            elif k in "HV":
+                v = num()
+                if k == "H":
+                    cx = cx + v if rel else v
+                else:
+                    cy = cy + v if rel else v
+                ops.append(f"{pt(cx, cy)} l")
+            elif k == "C":
+                p = [num() for _ in range(6)]
+                if rel:
+                    p = [p[j] + (cx if j % 2 == 0 else cy) for j in range(6)]
+                ops.append(f"{pt(p[0], p[1])} {pt(p[2], p[3])} {pt(p[4], p[5])} c")
+                cx, cy = p[4], p[5]
+            else:
+                i += 1
+        ops.append("f Q")
+        self.pages[-1].append(" ".join(ops).encode())
+        return True
+
+    def output(self, title: str, created_at: Any, content_sha256: str) -> tuple[bytes, list[dict[str, str]]]:
+        if not self.pages:
+            self.page()
+        return _emit(self.pages, self.fonts, self.w, self.h, title, created_at, content_sha256)
 
 
 def text_of(pdf: bytes) -> str:
