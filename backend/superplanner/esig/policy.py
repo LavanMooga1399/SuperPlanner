@@ -119,7 +119,7 @@ def validate(record_type: str, action: str, steps: list[dict[str, Any]], auth: s
     key = (record_type, action)
     if key not in DEFAULTS:
         return f"No signature policy exists for {record_type}.{action}."
-    if key in FIXED and not steps:
+    if (key in FIXED or key in ALWAYS) and not steps:   # always-signed routes are open to every plant member
         return "This action is always signed: keep at least one step."
     if key in SINGLE_STEP and len(steps) > 1:
         return "This action creates its record when signed: one step only."

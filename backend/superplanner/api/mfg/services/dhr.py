@@ -572,7 +572,7 @@ def start_review(ctx: AppContext, a: Any, dhr_id: str, body: Any) -> dict[str, A
             r.status = "in_review"
             r.row_version += 1
             r.updated_at = utcnow()
-            audit(s, "dhr", r.id, "start_review", {"number": r.number, "note": body.note}, reason=body.note or None)
+            audit(s, "dhr", r.id, "start_review", {"number": r.number, "note": body.note}, reason=body.note or "start review")
         return record(s, r)
 
 
@@ -747,7 +747,7 @@ def export(ctx: AppContext, a: Any, dhr_id: str, fmt: str) -> tuple[bytes, str, 
             from .dhr_render import render_pdf
 
             data, _w = render_pdf(s, r)
-        audit(s, "dhr", r.id, "export", {"format": fmt, "frozen": bool(frozen)})
+        audit(s, "dhr", r.id, "export", {"format": fmt, "frozen": bool(frozen)}, reason="export")
         return file_out(data, f"{r.number}-v{r.version}.{fmt}", fmt)
 
 

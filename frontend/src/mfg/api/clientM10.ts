@@ -138,7 +138,8 @@ export const putAssignments = (rows: LabelAssignment[], reason?: string | null) 
   mfgRequest<M10List<LabelAssignment>>("/labels/assignments", { method: "PUT", body: { rows }, headers: reasonHeaders(reason) });
 export const listPrinters = (signal?: AbortSignal) => mfgRequest<M10List<Printer>>("/labels/printers", { signal });
 export const createPrinter = (body: PrinterInput) => mfgRequest<Printer>("/labels/printers", { method: "POST", body });
-export const updatePrinter = (p: Printer, body: PrinterInput) => mfgRequest<Printer>(`/labels/printers/${enc(p.id)}`, { method: "PUT", body, headers: ifMatch(p.row_version) });
+export const updatePrinter = (p: Printer, body: PrinterInput, reason?: string | null) =>
+  mfgRequest<Printer>(`/labels/printers/${enc(p.id)}`, { method: "PUT", body, headers: reasonHeaders(reason, p.row_version) });
 
 // ---------------------------------------------------------------- L7-L13 print jobs
 export const createPrintJob = (body: PrintJobInput) => mfgRequest<PrintJob>("/labels/jobs", { method: "POST", body });

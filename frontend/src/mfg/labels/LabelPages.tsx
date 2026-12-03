@@ -345,6 +345,7 @@ function AssignmentsView() {
 // ---------------------------------------------------------------- printers
 function PrintersView() {
   const canAdmin = useCan("label_admin");
+  const reason = useChangeReason();
   const res = useLoad((s) => listPrinters(s), []);
   const [edit, setEdit] = useState<{ p: Printer | null; f: PrinterInput } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -376,10 +377,12 @@ function PrintersView() {
   );
   const save = async () => {
     if (!edit) return;
+    const why = edit.p ? await reason.ask(edit.p.code) : "";
+    if (why === null) return;
     setBusy(true);
     setErr(null);
     try {
-      if (edit.p) await updatePrinter(edit.p, edit.f);
+      if (edit.p) await updatePrinter(edit.p, edit.f, why || null);
       else await createPrinter(edit.f);
       setEdit(null);
       res.reload();
@@ -477,6 +480,7 @@ function PrintersView() {
           </FormErrors>
         </Dialog>
       ) : null}
+      {reason.dialog}
     </section>
   );
 }

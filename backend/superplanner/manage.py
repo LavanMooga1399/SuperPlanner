@@ -412,6 +412,7 @@ def cmd_config_baseline(db: Database, settings: Settings, args: argparse.Namespa
     from .api.db.ownership import owner_scope
     from .api.mfg.services.valid import create_in
 
+    _owned(db)                                   # without it the baseline snapshot reads every plant's rows
     owner = _plant_owner(db, args.plant)
     with owner_scope(owner), db.write() as s:
         r = create_in(s, args.label or "CLI baseline", owner)

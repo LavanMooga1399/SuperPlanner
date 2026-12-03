@@ -613,7 +613,7 @@ def verify(ctx: AppContext, a: Any, print_job_id: str, body: Any) -> dict[str, A
         prior = _get_event(s, body.client_event_id)
         parsed = gs1.parse(body.scan)
         if prior is None:
-            if j.status in ("void", "issued"):
+            if j.status in ("void", "issued", "reconciled"):     # a signed reconciliation is never reopened
                 raise ApiError(409, "MFG_INVALID_STATE", f"A {j.status} job cannot be verified.", {"status": j.status})
             diff = RC.compare(parsed, j.data or {}, j.serials)
             res = "mismatch" if diff else "match"

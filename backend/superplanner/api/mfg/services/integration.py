@@ -609,12 +609,12 @@ def endpoint_record(s: Session, r: IntEndpointRow) -> dict[str, Any]:
             "row_version": r.row_version, "created_at": as_utc(r.created_at)}
 
 
-def _residency_ok(s: Session, r: IntEndpointRow) -> bool:
+def _residency_ok(s: Session, r: IntEndpointRow, ctx: Any = None) -> bool:
     """M10-DESIGN 9.1: endpoint region = the organisation's, or a signed cross-region exception."""
     from ....orgs.residency import endpoint_allowed, org_region
     from .m10common import ctx_of
 
-    ctx = ctx_of(s)
+    ctx = ctx if ctx is not None else ctx_of(s)
     if ctx is None or not getattr(ctx.settings, "sp_region", None):
         return True
     return endpoint_allowed(ctx.settings, org_region(ctx, s), r.region, r.cross_region_signature_id)
@@ -662,8 +662,9 @@ def update_endpoint(ctx: AppContext, endpoint_id: str, inp: Any, if_match: str |
     def fn(s: Session) -> dict[str, Any]:
         r = repo.get_row(s, IntEndpointRow, endpoint_id, what="Endpoint", lock=True)
         check_version(r, if_match)
+        url_changed = inp.url != r.url
         r.name, r.url, r.event_types, r.active = inp.name, inp.url, list(inp.event_types), inp.active
-        if inp.region != r.region:                       # a new region needs a new cross-region decision
+        if inp.region != r.region or url_changed:        # the signed decision names the URL and the region
             r.region, r.cross_region_signature_id = inp.region, None
         if enc:
             r.secret_enc = enc
@@ -731,7 +732,7 @@ def _deliver_endpoint(ctx: AppContext, eid: str, post: Any, now: datetime | None
                 ep = s.get(IntEndpointRow, eid)
                 if ep is None or not ep.active:
                     return out
-                if not _residency_ok(s, ep):             # M10-DESIGN 9.1: refused, events stay pending
+                if not _residency_ok(s, ep, ctx):             # M10-DESIGN 9.1: refused, events stay pending
                     out["refused"] = 1
                     return out
                 url, secret = ep.url, crypto.decrypt(ctx.settings.secrets_keys, ep.secret_enc)
