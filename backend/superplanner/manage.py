@@ -28,6 +28,14 @@
                                                           M8: requirement x test matrix (CSV/HTML/JSON; no DB);
                                                           exit 1 when a high-risk requirement has no test
     config-baseline --plant CODE|OWNER_ID [--label L]     M8: store a configuration baseline (prints id, sha256)
+    iq-check --plant CODE [--json]                        M10: installation qualification check; exit 1 on a fail
+    validation-package --plant CODE [--kind full|iq|oq|pq|periodic] [--junit FILE] [--out DIR]
+                                                          M10: build a validation package zip (stored in the plant)
+    record-evidence --plant CODE --kind K --title T --file F.json [--provisional]
+                                                          M10: store an HA drill / load report as evidence
+    plant-template export --plant CODE --out FILE         M10: plant template JSON (settings, roles, policies, ...)
+    plant-template apply --plant CODE --file FILE --reason R
+                                                          M10: apply a template (documents as draft; Part 11 off)
     load-seed --replace-all-data --yes [--profile bd|small] [--email E] [--seed N] [--force]
                                                           M8: BD-like load-test data (scripts/load/README.md);
                                                           refused in Part 11 mode, and with postings unless --force
@@ -410,6 +418,123 @@ def cmd_config_baseline(db: Database, settings: Settings, args: argparse.Namespa
         print(f"{r.id} {r.sha256}", file=out)
 
 
+def _owned(db: Database) -> None:
+    """Owner filtering + owner stamping for CLI commands that run service code in a plant's scope."""
+    from .api.db.ownership import install
+
+    install(db, single_user=False)
+
+
+class _CliCtx:
+    """Minimal application context for M10 CLI commands that reuse service code (IQ facts, package build)."""
+
+    def __init__(self, db: Database, settings: Settings) -> None:
+        self.db, self.settings = db, settings
+
+
+def cmd_iq_check(db: Database, settings: Settings, args: argparse.Namespace, out: TextIO) -> int:
+    import json
+
+    from .api.db.ownership import owner_scope
+    from .api.mfg.services.m2util import plant
+    from .validation import iqcheck
+
+    _owned(db)
+    owner = _plant_owner(db, args.plant)
+    with owner_scope(owner), db.read() as s:
+        res = iqcheck.result(plant(s).name, iqcheck.evaluate(iqcheck.gather(_CliCtx(db, settings), s)))
+    if args.json:
+        print(json.dumps(res, default=str, indent=1), file=out)
+    else:
+        for c in res["checks"]:
+            print(f"{c['status']:5} {c['code']:15} {c['label']} {c['observed'] if c['observed'] is not None else ''}",
+                  file=out)
+        print("IQ " + ("pass" if res["ok"] else "FAIL"), file=out)
+    return 0 if res["ok"] else 1
+
+
+def cmd_validation_package(db: Database, settings: Settings, args: argparse.Namespace, out: TextIO) -> None:
+    from pathlib import Path
+
+    from .api.db.models import new_id, utcnow
+    from .api.db.ownership import owner_scope
+    from .api.mfg.db_models_m10 import ValPackageRow
+    from .api.mfg.services import valpkg
+    from .api.mfg.services.m10common import number
+
+    _owned(db)
+    owner = _plant_owner(db, args.plant)
+    junit = Path(args.junit).read_text(encoding="utf-8") if args.junit else None
+    with owner_scope(owner), db.write() as s:
+        now = utcnow()
+        r = ValPackageRow(id=new_id("vpk_"), number=number(s, "VP", ValPackageRow), kind=args.kind,
+                          params={"label": "CLI", "junit": bool(junit)}, status="running", baseline_id=None,
+                          prev_baseline_id=None, manifest=None, sha256=None, file_path=None, data=None, size=None,
+                          error=None, row_version=1, created_at=now, updated_at=now)
+        s.add(r)
+        s.flush()
+        valpkg.build_in(_CliCtx(db, settings), s, r, junit, owner)
+        number_, sha, data = r.number, r.sha256, bytes(r.data or b"")
+    if args.out:
+        d = Path(args.out)
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{number_}.zip").write_bytes(data)
+        print(f"wrote {d / f'{number_}.zip'}", file=out)
+    print(f"{number_} {sha} {len(data)} bytes", file=out)
+
+
+def cmd_record_evidence(db: Database, args: argparse.Namespace, out: TextIO) -> None:
+    import json
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from .api.db.ownership import owner_scope
+    from .api.mfg.services import valpkg
+    from .validation.model import EvidenceInput
+
+    _owned(db)
+    owner = _plant_owner(db, args.plant)
+    body = EvidenceInput(kind=args.kind, title=args.title, provisional=args.provisional,
+                         content=json.loads(Path(args.file).read_text(encoding="utf-8")))
+    ctx = SimpleNamespace(db=db, write_guard=_null_guard)
+    with owner_scope(owner):
+        rec = valpkg.upload_evidence(ctx, SimpleNamespace(user_id=owner), body)
+    print(f"{rec['number']} {rec['sha256']}", file=out)
+
+
+def _null_guard() -> Any:
+    import contextlib
+
+    return contextlib.nullcontext()
+
+
+def cmd_plant_template(db: Database, args: argparse.Namespace, out: TextIO) -> None:
+    import json
+    from pathlib import Path
+
+    from .api.db.ownership import owner_scope
+    from .api.errors import ApiError
+    from .api.mfg.services import plant_template
+
+    _owned(db)
+    owner = _plant_owner(db, args.plant)
+    if args.action == "export":
+        with owner_scope(owner), db.read() as s:
+            t = plant_template.export(s)
+        Path(args.out).write_text(json.dumps(t, default=str, indent=1, sort_keys=True), encoding="utf-8")
+        print(f"wrote {args.out}", file=out)
+        return
+    if not args.file or not args.reason:
+        raise CommandError("plant-template apply needs --file and --reason")
+    t = json.loads(Path(args.file).read_text(encoding="utf-8"))
+    try:
+        with owner_scope(owner), db.write() as s:
+            res = plant_template.apply(s, t, reason=args.reason, actor=owner)
+    except ApiError as exc:
+        raise CommandError(f"{exc.code}: {exc.message}") from None
+    print(json.dumps(res, sort_keys=True), file=out)
+
+
 def cmd_load_seed(db: Database, settings: Settings, args: argparse.Namespace, out: TextIO) -> None:
     from .loadseed import seed
 
@@ -513,6 +638,26 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("config-baseline")
     c.add_argument("--plant", required=True, help="organisation plant code, integration plant code or owner id")
     c.add_argument("--label")
+    c = sub.add_parser("iq-check")
+    c.add_argument("--plant", required=True)
+    c.add_argument("--json", action="store_true")
+    c = sub.add_parser("validation-package")
+    c.add_argument("--plant", required=True)
+    c.add_argument("--kind", default="full", choices=["full", "iq", "oq", "pq", "periodic"])
+    c.add_argument("--junit", help="OQ JUnit XML")
+    c.add_argument("--out", help="directory for the zip")
+    c = sub.add_parser("record-evidence")
+    c.add_argument("--plant", required=True)
+    c.add_argument("--kind", required=True, choices=["ha_drill", "load_report", "ha_rehearsal", "other"])
+    c.add_argument("--title", required=True)
+    c.add_argument("--file", required=True, help="JSON document")
+    c.add_argument("--provisional", action="store_true")
+    c = sub.add_parser("plant-template")
+    c.add_argument("action", choices=["export", "apply"])
+    c.add_argument("--plant", required=True)
+    c.add_argument("--out")
+    c.add_argument("--file")
+    c.add_argument("--reason")
     c = sub.add_parser("load-org-sample")
     c.add_argument("sample")
     c.add_argument("--org", required=True)
@@ -575,6 +720,14 @@ def main(argv: Sequence[str] | None = None, *, out: TextIO | None = None, err: T
                 cmd_load_seed(db, settings, args, out)
             elif cmd == "load-org-sample":
                 cmd_load_org_sample(db, settings, args, out)
+            elif cmd == "iq-check":
+                return cmd_iq_check(db, settings, args, out)
+            elif cmd == "validation-package":
+                cmd_validation_package(db, settings, args, out)
+            elif cmd == "record-evidence":
+                cmd_record_evidence(db, args, out)
+            elif cmd == "plant-template":
+                cmd_plant_template(db, args, out)
             else:
                 cmd_prune(db, out, settings)
         return 0
