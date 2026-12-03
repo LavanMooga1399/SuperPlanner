@@ -132,6 +132,19 @@ def test_template_eco_job_reprint_reconcile_and_gtin_lock(world):
     again = o.post(f"/labels/jobs/{j1['id']}/events", {"kind": "destroyed", "qty": 1, "client_event_id": "e-d2"},
                    status=200)
     assert again["totals"]["diff"] == 0
+    # M10-UDI-07 through the API: GUDID export job, errors listed, file produced
+    import time
+
+    ex = o.post("/udi/exports", {"kind": "gudid", "format": "csv"}, status=202)
+    for _ in range(100):
+        ex = o.get(f"/udi/exports/{ex['id']}")
+        if ex["status"] in ("completed", "failed"):
+            break
+        time.sleep(0.2)
+    assert ex["status"] == "completed" and ex["result"]["rows"] == 1
+    assert {e["element"] for e in ex["result"]["errors"]} == {"GMDN Code"}
+    f = o.req("GET", f"/udi/exports/{ex['id']}/download", 200)
+    assert f.text.startswith("# rule_version=gudid-2026.1") and GTIN in f.text
 
 
 @pytest.mark.req("M10-LBL-03")
