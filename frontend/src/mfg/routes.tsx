@@ -109,7 +109,7 @@ import { DhrRecordPage } from "./dhr/DhrRecordPage";
 import { DeviationPage, DeviationsPage } from "./dhr/DeviationPages";
 import { AgreementPage, AgreementsPage } from "./coa/AgreementPages";
 import { BatchPackPage, BatchPacksPage, CoaPage, CoasPage } from "./coa/CoaPages";
-import { LabelsPage } from "./labels/LabelPages";
+import { LabelsPage as GxpLabelsPage } from "./labels/LabelPages";
 import { TemplatePage } from "./labels/TemplatePage";
 import { LabelJobPage, LabelJobsPage } from "./labels/JobPages";
 import { useAccess } from "./lib/permissions";
@@ -375,7 +375,7 @@ export const mfgRoutes: RouteObject[] = [
       { path: "coa/:coaId", element: <Keyed param="coaId">{(k) => <CoaPage key={k} />}</Keyed> },
       { path: "batch-packs", element: <BatchPacksPage /> },
       { path: "batch-packs/:packId", element: <Keyed param="packId">{(k) => <BatchPackPage key={k} />}</Keyed> },
-      { path: "labels", element: <LabelsPage /> },
+      { path: "labels", element: <GxpLabelsPage /> },
       { path: "labels/templates/:templateId", element: <Keyed param="templateId">{(k) => <TemplatePage key={k} />}</Keyed> },
       { path: "labels/jobs", element: <LabelJobsPage /> },
       { path: "labels/jobs/:jobId", element: <Keyed param="jobId">{(k) => <LabelJobPage key={k} />}</Keyed> },
