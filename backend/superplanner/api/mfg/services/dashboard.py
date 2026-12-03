@@ -145,6 +145,9 @@ def plant_dashboard(ctx: AppContext, period: str) -> dict[str, Any]:
         from .m9tiles import tiles as m9_tiles                 # M9-DESIGN 10
 
         tiles.update(timed("m9", m9_tiles, s, today))
+        from .m10tiles import tiles as m10_tiles               # M10-DESIGN 11
+
+        tiles.update(timed("m10", m10_tiles, s, today))
     t1 = time.monotonic()
     try:
         k = kpi.kpis(ctx, today - timedelta(days=days - 1), today, "plant", None, "week")
@@ -176,6 +179,9 @@ def plant_dashboard(ctx: AppContext, period: str) -> dict[str, Any]:
 
     out_tiles = {n: _tile(tiles[n]) for n in TILE_NAMES + M8_TILE_NAMES}
     out_tiles.update({n: _tile(tiles[n]) for n in M9_TILE_NAMES if n in tiles})   # M9-DESIGN 10 (by workspace kind)
+    from .m10tiles import M10_TILE_NAMES
+
+    out_tiles.update({n: _tile(tiles[n]) for n in M10_TILE_NAMES if n in tiles})  # M10: present with M10 records
     src = _read_source.get()
     return {"as_of": utcnow(), "period": period, "plant": plant, "tiles": out_tiles,
             "source": "replica" if src and "replica" in src and "primary" not in src else "primary",

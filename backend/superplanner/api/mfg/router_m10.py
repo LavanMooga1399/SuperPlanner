@@ -132,10 +132,12 @@ def _file(out: Any) -> Response:
 @router.get("/dhr", dependencies=P("view"))
 def list_dhr(status: str | None = Status, item_id: str | None = Id(), from_: date | None = Query(default=None,
              alias="from"), to: date | None = None, open_only: bool = False, lot_id: str | None = Id(),
+             q: str | None = Query(default=None, max_length=100),
+             sort: str | None = Query(default=None, pattern=r"^-?[a-z_]{1,20}$"),
              limit: int = Limit(), offset: int = Offset(), ctx: AppContext = Depends(get_ctx)) -> JSONResponse:
     from .services import dhr
 
-    return _ok(dhr.list_records(ctx, status, item_id, from_, to, open_only, lot_id, limit, offset))
+    return _ok(dhr.list_records(ctx, status, item_id, from_, to, open_only, lot_id, limit, offset, q=q, sort=sort))
 
 
 @router.get("/dhr/review-queue", dependencies=P("view"))

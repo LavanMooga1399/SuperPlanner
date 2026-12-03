@@ -366,7 +366,13 @@ def live(ctx: AppContext, lot_id: str | None, wo_id: str | None) -> dict[str, An
 # ---------------------------------------------------------------- reads
 
 def list_records(ctx: AppContext, status: str | None, item_id: str | None, from_: date | None, to: date | None,
-                 open_only: bool, lot_id: str | None, limit: int, offset: int) -> dict[str, Any]:
+                 open_only: bool, lot_id: str | None, limit: int, offset: int, *, q: str | None = None,
+                 sort: str | None = None) -> dict[str, Any]:
+    """`q`: record number, lot code, WO number or item part number (contains); `sort`: number | status | age |
+    assembled | released | lot | item (prefix `-` = descending; `age` ascending = newest first)."""
+    from ..db_models import MfgItemRow
+    from ..db_models_m2 import MfgLotRow
+
     conds: list[Any] = [DhrRecordRow.superseded_by_id.is_(None)]
     if status:
         conds.append(DhrRecordRow.status.in_(status.split(",")))
@@ -381,10 +387,34 @@ def list_records(ctx: AppContext, status: str | None, item_id: str | None, from_
     if to:
         conds.append(DhrRecordRow.assembled_at < datetime.combine(to + timedelta(days=1), time.min, UTC))
     with read_tx(ctx) as s:
+        if q and q.strip():
+            from ..db_models_m2 import MfgWorkOrderRow
+            from sqlalchemy import or_
+
+            like = f"%{q.strip().replace('%', '').replace('_', '')}%"
+            wos = list(s.execute(select(MfgWorkOrderRow.id).where(MfgWorkOrderRow.number.ilike(like)).limit(50))
+                       .scalars())
+            conds.append(or_(DhrRecordRow.number.ilike(like),
+                             DhrRecordRow.lot_id.in_(select(MfgLotRow.id).where(MfgLotRow.lot_code.ilike(like))),
+                             DhrRecordRow.item_id.in_(select(MfgItemRow.id).where(MfgItemRow.part_number.ilike(like))),
+                             *[cast(DhrRecordRow.wo_ids, JSONB).contains([w]) for w in wos]))
         total = int(s.execute(select(func.count()).select_from(DhrRecordRow).where(*conds)).scalar() or 0)
-        rows = list(s.execute(select(DhrRecordRow).where(*conds).order_by(DhrRecordRow.assembled_at.desc(),
-                                                                          DhrRecordRow.id)
-                              .limit(limit).offset(offset)).scalars())
+        key, desc = (sort or "-assembled").lstrip("-"), (sort or "-assembled").startswith("-")
+        stmt = select(DhrRecordRow).where(*conds)
+        if key == "age":
+            key, desc = "assembled", not desc
+        col: Any = {"number": DhrRecordRow.number, "status": DhrRecordRow.status,
+                    "assembled": DhrRecordRow.assembled_at, "released": DhrRecordRow.released_at}.get(key)
+        if key == "lot":
+            stmt = stmt.outerjoin(MfgLotRow, MfgLotRow.id == DhrRecordRow.lot_id)
+            col = MfgLotRow.lot_code
+        elif key == "item":
+            stmt = stmt.outerjoin(MfgItemRow, MfgItemRow.id == DhrRecordRow.item_id)
+            col = MfgItemRow.part_number
+        if col is None:
+            col = DhrRecordRow.assembled_at
+        rows = list(s.execute(stmt.order_by(col.desc().nulls_last() if desc else col.asc().nulls_last(),
+                                            DhrRecordRow.id).limit(limit).offset(offset)).scalars())
         return {"items": [summary(s, r) for r in rows], "total": total, "limit": limit, "offset": offset}
 
 

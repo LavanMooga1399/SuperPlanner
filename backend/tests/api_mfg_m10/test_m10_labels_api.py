@@ -150,6 +150,13 @@ def test_verify_mismatch_blocks_job(world):
     # the DHR of the lot shows the open label job
     rec = o.post("/dhr", {"lot_id": x["lot"]["id"]})
     assert any(e["code"] == "DHR_LABEL_RECON" for e in rec["exceptions"])
+    # dashboard tiles and the D1 search / sort
+    tiles = o.get("/dashboard")["tiles"]
+    assert tiles["dhr_queue"]["value"] == 1 and tiles["label_recon_open"]["value"] == 1
+    assert tiles["label_recon_open"]["status"] == "alert" and tiles["label_recon_open"]["details"]["blocked"] == 1
+    assert [r["id"] for r in o.get("/dhr", q=x["lot"]["lot_code"].lower())["items"]] == [rec["id"]]
+    assert [r["id"] for r in o.get("/dhr", q="SYR-3ML", sort="-item")["items"]] == [rec["id"]]
+    assert o.get("/dhr", q="nothing-like-this")["total"] == 0
     ok = o.post(f"/labels/jobs/{j['id']}/events", {"kind": "unblock", "reason": "Wrong labels destroyed",
                                                    "client_event_id": "u1"}, status=200)
     assert ok["status"] == "printed" and ok["verify"]["mismatches"] == 1

@@ -205,7 +205,10 @@ def org_audit(ctx: Any, user_id: str, org_id: str, from_: date | None, to: date 
                   "entity_type": r.entity_type, "entity_id": r.entity_id, "action": r.action, "actor_id": r.actor_id,
                   "created_at": r.created_at, "reason": r.reason, "signature_id": r.signature_id,
                   "details": r.details or {}} for r in rows]
-        return {"items": items, "total": total, "page": page, "limit": limit}
+        from ..api.mfg.services.m2util import user_names
+
+        people = user_names(s, [i["actor_id"] for i in items if i["actor_id"]])
+        return {"items": items, "total": total, "page": page, "limit": limit, "people": people}
 
 
 __all__ = ["assistant_blocked", "check_archive", "check_workspace", "endpoint_allowed", "org_audit", "org_region",
