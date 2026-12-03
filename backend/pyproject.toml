@@ -41,6 +41,7 @@ include = ["superplanner*"]
 "superplanner.assistant.fixtures" = ["*.json"]
 "superplanner.qa.fixtures" = ["*.json"]
 "superplanner.i18n" = ["*.json"]
+"superplanner.render" = ["fonts/*.ttf", "fonts/LICENSE"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

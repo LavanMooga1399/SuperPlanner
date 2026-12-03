@@ -549,3 +549,14 @@ Implementation notes: (S0 and later phases append here.)
   `/labels/templates/{label_template_id}`. `GET /labels/jobs/{id}/output` needs `label_print` (it records print
   events). Validation package GETs use `validation_view` (as the M8 validation kit).
 - Printer kind gains `download` besides `zpl_raw` (the sample's "download" printer).
+- S1: DHR content hashing excludes live review state (dispositions) and the `dhr` hold itself, so releasing does not
+  change `content_sha256`. Assembly debounce: queued `dhr_assemble` runs for the same subject are reused (no
+  second run is queued) instead of a timed delay.
+- S2: no sRGB ICC file ships; `render/pdfa.py` generates a deterministic ICC v2 display profile (sRGB D50
+  primaries, gamma 2.2) for the PDF/A OutputIntent. Fonts: DejaVu Sans / Sans Bold (Bitstream Vera licence,
+  `render/fonts/LICENSE`), subset with renumbered glyphs and a (3,1) cmap. The PDF CreationDate and the footer
+  "Generated" time are the record time (decision, else assembly), never the wall clock, so re-rendering is
+  byte-identical. veraPDF is not part of the test environment: the unit tests check the PDF/A-2b structure
+  (header bytes, XMP `pdfaid`, OutputIntent, embedded fonts, `/ID`, xref offsets, stream lengths) and parse with
+  poppler when present; the veraPDF gate run stays a release step. Bilingual layouts: plant attribute
+  `languages` (list), else the plant locale language plus English.

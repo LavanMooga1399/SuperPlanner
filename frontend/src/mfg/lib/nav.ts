@@ -136,6 +136,8 @@ export const MFG_NAV: NavGroupDef[] = [
       { key: "dhr", get label() { return t("gxp.nav.dhr"); }, to: mfgPaths.dhr(), icon: "book", keywords: t("gxp.nav.kwDhr") },
       { key: "deviations", get label() { return t("gxp.nav.deviations"); }, to: mfgPaths.deviations(), icon: "flag", keywords: t("gxp.nav.kwDeviations") },
       { key: "agreements", get label() { return t("gxp.nav.agreements"); }, to: mfgPaths.agreements(), icon: "briefcase", match: ["/mfg/coa", "/mfg/batch-packs"], keywords: t("gxp.nav.kwAgreements") },
+      { key: "labels", get label() { return t("gxp.nav.labels"); }, to: mfgPaths.labels(), icon: "barcode", keywords: t("gxp.nav.kwLabels") },
+      { key: "labelJobs", get label() { return t("gxp.nav.labelJobs"); }, to: mfgPaths.labelJobs(), icon: "file", keywords: t("gxp.nav.kwLabelJobs") },
     ],
   },
   {

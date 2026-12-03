@@ -6,11 +6,13 @@ import { mfgPaths } from "../lib/paths";
 import { useLoad } from "../lib/useMfg";
 import { OpStatusChip, fmtQty } from "./floorText";
 import { t } from "../../lib/i18n";
+import { FloorLabelCard } from "../labels/FloorLabelCard";
 
 export function FloorWo() {
   const { woId = "" } = useParams();
   const ops = useLoad((signal) => listWoOperationsM4(woId, signal), [woId]);
   return (
+    <>
     <section className="floor-card">
       <h1>{t("floor.floorWo.head.operationsOfThisWorkOrder")}</h1>
       <MfgError error={ops.error} onRetry={ops.reload} />
@@ -33,5 +35,7 @@ export function FloorWo() {
         {ops.data && !ops.data.items.some((o) => o.id) ? <span className="muted">{t("floor.floorWo.text.thisWorkOrderHasNo")}</span> : null}
       </div>
     </section>
+    <FloorLabelCard woId={woId} />
+    </>
   );
 }
