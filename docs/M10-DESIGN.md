@@ -560,3 +560,26 @@ Implementation notes: (S0 and later phases append here.)
   (header bytes, XMP `pdfaid`, OutputIntent, embedded fonts, `/ID`, xref offsets, stream lengths) and parse with
   poppler when present; the veraPDF gate run stays a release step. Bilingual layouts: plant attribute
   `languages` (list), else the plant locale language plus English.
+- S3: `udi/barcode.py` (Code 128 + DataMatrix ECC200, square single-block sizes 10-44 only, larger data -> 422) was
+  checked against an independent ECC200/Code 128 implementation; the reference symbols are frozen in
+  `tests/udi/fixtures/datamatrix_ref.json`. `planning.put_packaging` now updates levels in place (UDI device
+  records reference packaging rows; 409 `UDI_LEVEL_IN_USE` when a level with a device record would be removed).
+  Dashboard tiles `dhr_queue` and `label_recon_open` appear only when M10 records exist. `GET /dhr` gains `q`
+  (number, lot, part number, WO) and `sort` (`number|status|age|assembled|released|lot|item`, `-` = descending).
+  The org audit page returns `people` (actor id -> display name).
+- S4: CoA lines come from final-scope inspection lots of the lot (current results); batch packs are deterministic
+  zips (fixed timestamps, sorted names) with `manifest.json` + `manifest.json.sha256`.
+- S5: validation packages are stored in `val_packages.data` (the zip, inline) with `sha256` = zip hash and
+  `manifest.manifest_sha256`; the previous package = latest completed/approved non-evidence package with a
+  baseline. Evidence uploads are `val_packages` rows of kind `evidence` (canonical JSON, status `completed`).
+  `package_job_body` builds inside a savepoint so a failure leaves no baseline behind. IQ codes are lower-case
+  (`archive_dir`, `clock_skew`, ...); skew limit 2,000 ms. Plant template (`api/mfg/services/plant_template.py`):
+  roles travel as member email -> roles and apply only to existing users (others listed in `roles_skipped`);
+  plans whose item part number is missing in the target are skipped (`plans_skipped`); schemes with an existing
+  code are reused. Compose `ha`: the primary always runs with `wal_level=replica`; synchronous replication and
+  libpq multi-host are switched on by `.env` (`SP_SYNC_STANDBY`, `SP_DB_HOSTS=`, `SP_DB_URL_QUERY`); scripts live
+  in `backend/scripts/ha/` (the drill was not run here: no Docker daemon; `tests/ha` covers the evaluation and the
+  evidence format). The `meddev_m10` sample is lean: the design's `SYR-3ML-LL` / `PFS-1ML` are `MDV-SYR-03` /
+  `MDV-SYR-10` of the meddev item master; templates and the agreement are approved and Part 11 is switched on as
+  sample shortcuts (no signatures); the three lot scenarios (released / in review / awaiting sterility) are not
+  seeded.

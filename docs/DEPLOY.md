@@ -723,6 +723,68 @@ customer's periodic review.
 | 11.200 components | User name + password (+ TOTP) every signing; SSO step-up; lockout after 3 failures | - |
 | 11.300 controls | Password policy, TOTP replay refusal, lockout notifications | Credential issuance and loss procedures |
 
+## 18. M10: data residency, HA failover drill, validation package (M10-DESIGN 8, 9)
+
+**Region profile (enforced).** Set `SP_REGION` (e.g. `ca`) and `SP_REGION_ENDPOINTS` as JSON with the region of
+each external store, e.g. `{"archive": "ca", "backup": "ca", "smtp": "ca", "logs": "ca", "ai": "us"}` (declared by
+the operator). Effects:
+
+- Requests in an organisation whose `data_region` differs from `SP_REGION` answer 409 `RESIDENCY_REGION`.
+- `/api/v1/health/ready` reports `residency {ok, mismatches[]}`.
+- Files of regulated records (renditions above 5 MB, Part 11 exports, batch packs, validation packages) are refused
+  with 409 `RESIDENCY_ARCHIVE` when the archive is declared in another region.
+- Outbound integration endpoints need `region` equal to the organisation region, or a signed cross-region exception
+  (`POST /api/v1/integration/endpoints/{id}/cross-region`).
+- In Part 11 plants, or when `ai` differs from the organisation region, the assistant stays off until the signed
+  `POST /api/v1/mfg/plant/assistant-on`.
+
+`GET /api/v1/orgs/{org}/residency` lists every item with its region tag. Without `SP_REGION` nothing is enforced
+(development).
+
+**HA failover drill (compose `ha` profile).**
+
+1. Set these in `.env`:
+   - `SP_REPL_PASSWORD=...`
+   - `SP_SYNC_STANDBY=FIRST 1 (replica1)`
+   - `SP_DB_HOSTS=` (empty)
+   - `SP_DB_URL_QUERY=?host=db:5432&host=db-replica:5432&target_session_attrs=read-write`
+2. Start on an empty `pgdata` volume, so that `backend/scripts/ha/primary-init.sh` creates the replication role:
+   `docker compose --profile ha up -d`.
+3. Run the drill:
+   `python backend/scripts/ha/failover_drill.py --email E --password P --out drill`.
+
+The drill checks that replication is `sync`, then writes at 20/s with idempotency keys, kills `db` and promotes
+`db-replica`. It then measures RTO and verifies the following:
+
+- every acknowledged write exists exactly once (RPO 0);
+- only 503 `DB_UNAVAILABLE` appears during the gap;
+- the audit chain and a sample signature verify.
+
+The drill writes `ha-drill.json` and `ha-drill.md` together with the JSON's sha256. Store the result as evidence:
+
+`manage.py record-evidence --plant QC --kind ha_drill --title "Compose drill" --file drill/ha-drill.json`
+
+After the drill, re-seed the old primary volume as a replica before reuse (R3). The pytest wrapper
+`tests/ha/test_failover_compose.py` runs the drill only with `SP_HA_COMPOSE=1`.
+
+**Validation package.** These commands produce the package and its supporting evidence:
+
+- `manage.py iq-check --plant QC` exits 1 on a failed check.
+- `manage.py validation-package --plant QC --kind full --junit oq.xml --out dir` builds a zip that contains the plan,
+  the CSA rationale, the register, the trace matrix, the IQ, OQ and PQ material, the baseline with its diff,
+  release notes, the change-control procedure, the evidence index, the periodic review, and `manifest.json` with
+  `manifest.json.sha256`.
+- `POST /api/v1/mfg/validation/packages` builds the same package as a job.
+
+Approval is the signed `validation_package.approve`: reviewed by qa_engineer, then approved by qa_approver. The
+package is supplier evidence; the customer's quality system remains the system of record.
+
+veraPDF is not part of the test environment. Run it on the generated PDFs (DHR, CoA, IQ report) as a release step:
+`verapdf --flavour 2b file.pdf`.
+
+**Plant template.** `manage.py plant-template export --plant QC --out t.json` writes the template.
+`manage.py plant-template apply --plant NEW --file t.json --reason "..."` applies it; see `docs/ROLLOUT.md`.
+
 ## 16. Changelog
 
 - **PostgreSQL-only release.** SQLite support was removed: `DATABASE_URL` is required and must be PostgreSQL, the

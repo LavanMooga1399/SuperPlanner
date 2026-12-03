@@ -568,15 +568,17 @@ def cmd_load_org_sample(db: Database, settings: Settings, args: argparse.Namespa
     the organisation's QC, US1 and DCUS workspaces; refused when a plant runs in Part 11 mode)."""
     from .api.errors import ApiError
     from .api.mfg.services.samples_m9 import load_org_sample
+    from .api.mfg.services.samples_m10 import load_org_sample_m10
 
-    if args.sample != "meddev_m9":
-        raise CommandError("unknown organisation sample (choose from meddev_m9)")
+    if args.sample not in ("meddev_m9", "meddev_m10"):
+        raise CommandError("unknown organisation sample (choose from meddev_m9, meddev_m10)")
     if not args.replace:
         raise CommandError("the sample replaces the data of the QC, US1 and DCUS plants: pass --replace")
     with db.read() as s:
         uid = _user_by_email(s, args.email).id
     try:
-        res = load_org_sample(_CliContext(settings, db), uid, args.org)
+        res = (load_org_sample_m10 if args.sample == "meddev_m10" else load_org_sample)(
+            _CliContext(settings, db), uid, args.org)
     except ApiError as exc:
         raise CommandError(exc.message) from None
     print(f"loaded {args.sample} into {args.org}: network run {res['net_run']['number']} "
