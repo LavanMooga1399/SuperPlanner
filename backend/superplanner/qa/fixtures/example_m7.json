@@ -1203,13 +1203,22 @@
     "severity": "critical"
    }
   ],
+  "deviation_sor": "superplanner",
+  "dhr_late_entry_hours": 24,
+  "dhr_min_yield_pct": null,
+  "dhr_post_release_hold": true,
+  "dhr_required": null,
+  "dhr_review_days": 1,
   "final_release_role": "qa_approver",
   "inspection_due_hours": {
    "final": 24,
    "in_process": 4,
    "incoming": 48
   },
+  "label_recon_tolerance": 0,
+  "label_verify_first_last": true,
   "mrb_location_id": null,
+  "paper": "letter",
   "reportability_rules": [
    {
     "days": 30,
