@@ -489,6 +489,10 @@ def release(ctx: AppContext, a: Any, load_id: str, body: Any, if_match: str | No
         sig_reason = (body.signature.comment if body.signature and body.signature.comment else None)
         _move(s, r, "released", body.early_release_reason or sig_reason or f"Signed sterility release {r.number}")
         r.release_signature_id = sig_id
+        from .dhr import touch as _dhr_touch                    # M10-DESIGN 12.1
+
+        _dhr_touch(s, lot_ids=[lt for m in _members(s, [r.id])[r.id] for lt in _lots_of(s, m)],
+                   reason=f"sterility released ({r.number})")
         audit(s, "ster_load", r.id, "release_holds", {"holds": n, "signature_id": sig_id,
                                                       "early_release_reason": body.early_release_reason},
               reason=body.early_release_reason)

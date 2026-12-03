@@ -91,6 +91,8 @@ class ItemPlanningInput(MfgModel):
     release_mode: ReleaseMode = "none"
     release_days: Annotated[float, Field(ge=0, le=90)] = 0
     post_days: Annotated[int, Field(ge=0, le=365)] | None = None
+    #: M10-DESIGN 3: eDHR release required for this item (None = plant default, QA settings `dhr_required`)
+    dhr_required: bool | None = None
 
     @model_validator(mode="after")
     def _check(self) -> "ItemPlanningInput":

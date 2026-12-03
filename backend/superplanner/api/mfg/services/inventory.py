@@ -524,6 +524,9 @@ def post_in_session(s: Session, inp: Any, *, system: bool = False, txn_date: dat
         from .ster import on_receipt as _ster
 
         _ster(s, row)
+        from .dhr import on_receipt as _dhr                     # M10-DESIGN 0.3: `dhr` hold + assembly
+
+        _dhr(s, row)
     if row.type in ("po_receipt", "wo_receipt"):                # M7-DESIGN 5.2: inspection lots + holds
         from .qa_inspection import on_posting
 

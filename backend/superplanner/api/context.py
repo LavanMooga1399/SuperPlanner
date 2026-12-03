@@ -43,6 +43,9 @@ class AppContext:
         self.settings = settings
         self.db = Database.from_settings(settings, service="api")
         install_ownership(self.db, single_user=settings.single_user)
+        from .mfg.services.m10common import bind_ctx   # M10: hooks reached from a bare session enqueue jobs
+
+        bind_ctx(self)
         self._executor: RunExecutor | None = None
         self._jobs: Any = None
         self._started = False

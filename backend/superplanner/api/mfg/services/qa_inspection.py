@@ -793,6 +793,11 @@ def post_results(ctx: AppContext, a: Act, lot_id: str, body: ResultsBatch) -> di
         audit(s, "inspection_lot", r.id, "results", {"count": len(new_rows), "batch": body.client_batch_id,
                                                      "verdict": v["verdict"],
                                                      "corrections": sum(1 for x in new_rows if x.corrects_result_id)})
+        if any(x.corrects_result_id for x in new_rows):          # M10-DESIGN 12.1: late source change
+            from .dhr import touch as _dhr_touch
+
+            _dhr_touch(s, wo_ids=[r.wo_id] if r.wo_id else [], lot_ids=[r.lot_id] if r.lot_id else [],
+                       reason="inspection result corrected")
         resp = jsonable({"inspection_lot_id": r.id, "client_batch_id": body.client_batch_id,
                          "accepted": len(new_rows), "replayed": False,
                          "results": [result_record(x) for x in new_rows], "verdict": v, "status": r.status,

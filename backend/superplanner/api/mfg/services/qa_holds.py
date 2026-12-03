@@ -27,7 +27,7 @@ from . import m7_examples
 from .common import read_tx, write_tx
 from .qa_common import Act, decorate, item_ref
 
-OWNED_SOURCES = ("inspection", "ncr", "sterility")      # M8-DESIGN 8: released by the ster load
+OWNED_SOURCES = ("inspection", "ncr", "sterility", "dhr")   # M8-DESIGN 8: the ster load; M10: the eDHR release
 SIGNED_SOURCES = ("manual", "recall", "field_action")
 
 
@@ -38,9 +38,10 @@ def _source_number(s: Session, r: MfgLotHoldRow) -> str | None:
     from ..db_models_m7 import QaFieldActionRow, QaInspectionLotRow, QaNcrRow
 
     from ..db_models_m8 import MfgSterLoadRow
+    from ..db_models_m10 import DhrRecordRow
 
     model = {"inspection": QaInspectionLotRow, "ncr": QaNcrRow, "recall": MfgRecallRow,
-             "field_action": QaFieldActionRow, "sterility": MfgSterLoadRow}.get(r.source)
+             "field_action": QaFieldActionRow, "sterility": MfgSterLoadRow, "dhr": DhrRecordRow}.get(r.source)
     if model is None:
         return None
     row = s.get(model, r.source_id)

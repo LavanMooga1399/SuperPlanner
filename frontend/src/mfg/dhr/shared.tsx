@@ -244,3 +244,7 @@ export function AgeDays({ days, warnDays = 3 }: { days: number | null | undefine
     </span>
   );
 }
+
+/** M8 packaging levels (labels, UDI device identifiers). */
+export const LEVELS = ["each", "inner", "case", "pallet"] as const;
+export const levelText = (l: string) => (hasKey(`gxp.level.${l}`) ? t(`gxp.level.${l}` as StringKey) : l);

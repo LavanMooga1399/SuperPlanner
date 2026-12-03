@@ -161,6 +161,11 @@ def _new(s: Session, *, title: str, source: str, severity: str, author: str, pla
     s.add(r)
     s.flush()
     audit(s, "ncr", r.id, "create", {"number": r.number, "source": source, "qty_nc": r.qty_nc})
+    if r.lot_id or r.wo_id:                                       # M10-DESIGN 12.1: late source change
+        from .dhr import touch as _dhr_touch
+
+        _dhr_touch(s, wo_ids=[r.wo_id] if r.wo_id else [], lot_ids=[r.lot_id] if r.lot_id else [],
+                   reason=f"NCR {r.number}")
     return r
 
 

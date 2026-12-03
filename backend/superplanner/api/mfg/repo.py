@@ -216,7 +216,8 @@ def to_record(row: Any, **extra: Any) -> Any:
                     queue_minutes=row.queue_minutes, move_minutes=row.move_minutes, wait_minutes=row.wait_minutes,
                     labor=row.labor, crew_size=row.crew_size, skill_id=row.skill_id,
                     transfer_batch=row.transfer_batch, yield_pct=row.yield_pct, inspection_gate=row.inspection_gate,
-                    interruptible=row.interruptible, capture_serial=row.capture_serial, tools=[], skill=None)
+                    interruptible=row.interruptible, capture_serial=row.capture_serial, tools=[], skill=None,
+                    max_minutes=row.max_minutes, max_wait_minutes=row.max_wait_minutes)
         data.update(extra)
         return OperationRecord.model_construct(**data)
     if isinstance(row, MfgOperationToolRow):

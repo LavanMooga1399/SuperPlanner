@@ -129,7 +129,7 @@ export const updateTemplate = (tpl: LabelTemplate, body: LabelTemplateInput, rea
   mfgRequest<LabelTemplate>(`/labels/templates/${enc(tpl.id)}`, { method: "PUT", body, headers: reasonHeaders(reason, tpl.row_version) });
 export const newTemplateVersion = (tpl: LabelTemplate) => mfgRequest<LabelTemplate>(`/labels/templates/${enc(tpl.id)}/new-version`, { method: "POST", body: {}, headers: ifMatch(tpl.row_version) });
 /** L4: server-rendered SVG (watermarked "SPECIMEN"); the UI never encodes barcodes itself. */
-export async function templatePreview(id: string, query: { item_id?: string; lot_id?: string; v?: number } = {}): Promise<string> {
+export async function templatePreview(id: string, query: { item_id?: string; lot_id?: string; lang?: "en" | "fr"; v?: number } = {}): Promise<string> {
   const f = await mfgDownload(`/labels/templates/${enc(id)}/preview.svg`, q(query), "preview.svg");
   return f.blob.text();
 }

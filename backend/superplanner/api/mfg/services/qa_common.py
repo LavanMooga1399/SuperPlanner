@@ -213,7 +213,8 @@ LINK_MODELS: dict[str, tuple[str, str]] = {
     "complaint": ("db_models_m7", "QaComplaintRow"), "field_action": ("db_models_m7", "QaFieldActionRow"),
     "eco": ("db_models_m5", "MfgChangeRequestRow"), "inspection_lot": ("db_models_m7", "QaInspectionLotRow"),
     "equipment": ("db_models_m7", "QaEquipmentRow"),
-    "lot": ("db_models_m2", "MfgLotRow"), "ster_load": ("db_models_m8", "MfgSterLoadRow")}   # M8 review 8
+    "lot": ("db_models_m2", "MfgLotRow"), "ster_load": ("db_models_m8", "MfgSterLoadRow"),   # M8 review 8
+    "dhr": ("db_models_m10", "DhrRecordRow"), "deviation": ("db_models_m10", "QaDeviationRow")}   # M10 4.4
 EDIT_PERM = {"ncr": "ncr_edit", "capa": "capa_edit", "complaint": "complaint_edit",
              "field_action": "field_action_edit", "eco": "eco_edit", "inspection_lot": "qa_inspect",
              "equipment": "equipment_edit"}

@@ -81,22 +81,39 @@ def release_balances(s: Session, snap: MrpSnapshot) -> tuple[list[Any], list[Rat
     for h in s.execute(select(MfgLotHoldRow).where(MfgLotHoldRow.released_at.is_(None),
                                                    MfgLotHoldRow.lot_id.is_not(None))).scalars():
         holds.setdefault(h.lot_id, []).append(h)
-    ster = {lot: hs[0] for lot, hs in holds.items() if all(h.source == "sterility" for h in hs)}
+    # M10-DESIGN 3 / 12.1: lots held by `dhr` (alone or with `sterility`) are inspection supply as well
+    ster = {lot: hs for lot, hs in holds.items() if all(h.source in ("sterility", "dhr") for h in hs)}
     if not ster:
         return snap.balances, []
     plan = {r.item_id: r for r in s.execute(select(MfgItemPlanningRow)).scalars()}
+    from .qa_common import settings_of as qa_settings_of
+
+    review_days = qa_settings_of(s).dhr_review_days
+    from ..db_models_m2 import MfgLotRow
+
+    received = {lt.id: lt.received_on for lt in s.execute(select(MfgLotRow).where(
+        MfgLotRow.id.in_(list(ster)))).scalars()}
     keep, out = [], []
     for b in snap.balances:
-        h = ster.get(b.lot_id or "")
-        if h is None or b.kind not in ("stores", "line_side"):
+        hs = ster.get(b.lot_id or "")
+        if hs is None or b.kind not in ("stores", "line_side"):
             keep.append(b)
             continue
-        pr = plan.get(b.item_id)
-        est = snap.as_of + timedelta(days=1 + math.ceil(((pr.aeration_hours or 0) / 24.0) if pr else 0)
-                                     + math.ceil(pr.release_days if pr else 0))
-        avail = h.planned_release or est
-        out.append(RateSupplySnap(b.item_id, avail, float(b.qty_on_hand), b.id, "Awaiting sterility release",
-                                  None))
+        sh = [h for h in hs if h.source == "sterility"]
+        dhr_avail = None
+        if any(h.source == "dhr" for h in hs):
+            dhr_avail = max(snap.as_of, (received.get(b.lot_id) or snap.as_of) + timedelta(days=review_days))
+        if sh:
+            pr = plan.get(b.item_id)
+            est = snap.as_of + timedelta(days=1 + math.ceil(((pr.aeration_hours or 0) / 24.0) if pr else 0)
+                                         + math.ceil(pr.release_days if pr else 0))
+            avail = sh[0].planned_release or est
+            if dhr_avail is not None:
+                avail = max(avail, dhr_avail)
+            label = "Awaiting sterility release"
+        else:
+            avail, label = dhr_avail, "Awaiting eDHR release"
+        out.append(RateSupplySnap(b.item_id, avail, float(b.qty_on_hand), b.id, label, None))
     return keep, out
 
 

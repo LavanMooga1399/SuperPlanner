@@ -380,6 +380,9 @@ class OperationInput(MfgModel):
     inspection_gate: bool = False
     interruptible: bool = True
     capture_serial: bool = False                                     # M4-DESIGN 3.1 / 10
+    #: M10-DESIGN 4.2: eDHR time windows (duration of the operation; wait until the next one starts)
+    max_minutes: Annotated[int, Field(ge=1, le=100_000)] | None = None
+    max_wait_minutes: Annotated[int, Field(ge=1, le=100_000)] | None = None
 
     @model_validator(mode="after")
     def _rules(self) -> "OperationInput":

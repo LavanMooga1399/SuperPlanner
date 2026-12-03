@@ -693,7 +693,11 @@ def apply_event(s: Session, inp: FloorEventInput, p: MfgPrincipal | None, *, now
             raise ApiError(422, "VALIDATION_ERROR", "batch_load_id must be a load this operation belongs to.",
                            {"errors": [{"loc": ["body", "batch_load_id"], "msg": "not a member",
                                         "type": "value_error"}]})
-    return _apply_op_event(c, inp, wo_id, op_id, None)
+    out = _apply_op_event(c, inp, wo_id, op_id, None)
+    from .dhr import touch as _dhr_touch                        # M10-DESIGN 12.1: late source change
+
+    _dhr_touch(s, wo_ids=[wo_id], reason=f"floor event {inp.event_type}")
+    return out
 
 
 def _apply_op_event(c: _Ctx, inp: FloorEventInput, wo_id: str, op_id: str, load: MfgBatchLoadRow | None,

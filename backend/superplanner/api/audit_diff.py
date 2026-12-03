@@ -38,7 +38,10 @@ PART11_ENTITIES: frozenset[str] = frozenset({
     "attachment", "link",
     # M8 review 7: planning records that steer production / sterility
     "forecast_version", "item_planning", "item_packaging", "line_rates", "changeover_matrix", "kanban_loop",
-    "planning_settings", "ster_load"})
+    "planning_settings", "ster_load",
+    # M10-DESIGN 3: every M10 table except renditions and print events (append-only)
+    "dhr", "dhr_exception", "deviation", "customer_agreement", "coa", "batch_pack", "udi_device", "label_template",
+    "label_assignment", "printer", "print_job", "udi_export", "val_package"})
 #: actions that never need a reason (creates, postings and their replays, sample loads, imports with their own reason)
 EXEMPT_ACTIONS: frozenset[str] = frozenset({"create", "post", "replay", "sample_load", "import", "add", "copy",
                                              "member_add", "results"})

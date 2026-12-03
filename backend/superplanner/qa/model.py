@@ -74,6 +74,16 @@ class QaSettings(MfgModel):
     capa_sor: Literal["superplanner", "external"] = "superplanner"
     complaint_sor: Literal["superplanner", "external"] = "superplanner"
     final_release_role: Literal["qa_approver", "qa_engineer", "qa_inspector"] = "qa_approver"
+    # M10-DESIGN 3: eDHR, labels and deviations (None = plant default: `dhr_required` follows `part11_mode`)
+    dhr_required: bool | None = None
+    dhr_review_days: Annotated[int, Field(ge=0, le=60)] = 1
+    dhr_late_entry_hours: Annotated[int, Field(ge=1, le=720)] = 24
+    dhr_min_yield_pct: Annotated[float, Field(ge=0, le=100)] | None = None
+    dhr_post_release_hold: bool = True
+    label_recon_tolerance: Annotated[int, Field(ge=0, le=1000)] = 0
+    label_verify_first_last: bool = True
+    paper: Literal["letter", "a4"] = "letter"
+    deviation_sor: Literal["superplanner", "external"] = "superplanner"
 
 
 class QaSettingsInput(QaSettings):
