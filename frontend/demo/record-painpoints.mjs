@@ -27,14 +27,103 @@ const VIEW = { width: 1440, height: 810 };
 const OUT_SIZE = "1920x1080";
 const PACE = Number(opt("pace", 1.15));
 const PAINS = 9;
+const GANTT_GROUP = opt("gantt-group", "ASSY");
 
-const hold = (page, ms) => page.waitForTimeout(ms * PACE);
+/** Short holds are plain pauses; longer ones wait for the narration of the current beat to finish (plus a breath). */
+const hold = async (page, ms) => {
+  if (ms < 1000) return page.waitForTimeout(ms * PACE);
+  const rest = (ctx.sayUntil ?? 0) - Date.now() + 500;
+  return page.waitForTimeout(Math.max(rest, ms * PACE * 0.2));
+};
 const tid = (page, id) => page.getByTestId(id);
 
 const ctx = {};
 const PASSWORD = "fictional demo passphrase 2026";
 const PLANNER = { email: "claire.gagnon@example.com", name: "Claire Gagnon" }; // fictional person
 const ORG = { name: "Demo device network", slug: "demo-meddev" };
+
+// ---------------------------------------------------------------- narration (voice-over)
+
+/**
+ * Voice-over, one entry per beat (`say(page, id)` in the scenes). Synthesised before recording with Piper when
+ * `--piper <bin> --voice <model.onnx>` (or SP_TTS_PIPER / SP_TTS_VOICE) are given; each beat starts when the
+ * previous one has finished, so the on-screen pacing follows the narration. Without a voice the video is silent.
+ */
+export const NARRATION = {
+  title: "Production planning without the firefighting. Here are nine problems that planners in a medical-device plant face every week, and how SuperPlanner handles each one. All data shown is fictional.",
+  p1: "Pain point one. Nobody can say which orders are late, or why. So every morning starts with phone calls and spreadsheets.",
+  p1a: "The plant dashboard shows on-time delivery, capacity load, and material risk, in one place.",
+  p1b: "One MRP run nets the forecast and customer orders through the bill of materials.",
+  p1c: "And every late order explains itself: the limiting part, and the reason, down the BOM.",
+  p1r: "The late list and its root cause are on screen in minutes.",
+  p2: "Pain point two. Forecasts are guesses, and overrides live in someone's inbox.",
+  p2a: "Statistical forecasts are fitted for each product from its shipment history, with no settings to tune.",
+  p2b: "When the planner knows better, like a tender win, she overrides the month and records why.",
+  p2r: "One forecast, with every override and its reason kept next to the number.",
+  p3: "Pain point three. Stockouts on one product, excess on another, because safety stock was set by gut feel.",
+  p3a: "SuperPlanner proposes safety stock per class, from forecast error, lead time, and a target service level.",
+  p3b: "Nothing changes until a manager approves, with a recorded reason.",
+  p3r: "Stock sits where the service risk actually is.",
+  p4: "Pain point four. Capacity surprises. When a press goes down, the schedule gets rebuilt in spreadsheets.",
+  p4a: "Here, a finite-capacity schedule on the real shifts is one click away.",
+  p4b: "The Gantt chart shows each work centre, shift by shift, so bottlenecks are visible early.",
+  p4c: "Need overtime? Re-run with it allowed, and compare the lateness saved against the overtime cost.",
+  p4r: "Replanning becomes a re-run and a side-by-side comparison.",
+  p5: "Pain point five. Changeovers and cleanroom cleaning quietly eat capacity.",
+  p5a: "Rate planning groups flow-line production into campaigns, with changeovers and cleaning planned in.",
+  p5b: "The campaign view shows long runs of one size, and every changeover, explicitly.",
+  p5r: "Fewer changeovers, and their cost visible before the plan is published.",
+  p6: "Pain point six. Sterilisation is the bottleneck nobody schedules.",
+  p6a: "SuperPlanner plans E T O loads per chamber: the cycle, aeration, and QA release, on one timeline.",
+  p6b: "Releasing a load is an electronic signature, and its lots come off hold straight away.",
+  p6r: "Finished goods no longer wait unseen.",
+  p7: "Pain point seven. Several plants, one customer, and tariffs that change overnight.",
+  p7a: "The network view shows both plants, the distribution centre, and the lanes between them.",
+  p7b: "In the monthly S and O P cycle, options like a new line or dual sourcing are compared side by side.",
+  p7c: "And domestic-content tracking flags the lots that fall below a sourcing milestone.",
+  p7r: "Sourcing, capacity, and duty exposure are weighed before you decide.",
+  p8: "Pain point eight. Paper batch records hold up lot release.",
+  p8a: "SuperPlanner assembles each device history record automatically, from shop-floor data.",
+  p8b: "Review is by exception: the reviewer sees only the deviations, and gives each one a disposition.",
+  p8c: "Release takes two signed steps, by two different people.",
+  p8r: "QA reviews the exceptions, not the paperwork.",
+  p9: "Pain point nine. Label mix-ups get found by the customer.",
+  p9a: "Every print job is tied to its lot, its template, and its device identifier.",
+  p9b: "Printed, used, and destroyed labels must reconcile, and any difference needs a signed explanation.",
+  p9r: "Every printed label is accounted for before the lot ships.",
+  end: "SuperPlanner. See what's late and why. Plan capacity and sterilisation. Weigh the network, and release lots by exception. Production planning, without the firefighting.",
+};
+const PIPER = opt("piper", process.env.SP_TTS_PIPER ?? "");
+const VOICE_MODEL = opt("voice", process.env.SP_TTS_VOICE ?? "");
+const DUR = {};
+
+function synthesise(dir) {
+  if (!PIPER || !VOICE_MODEL) {
+    console.log("no --piper/--voice: recording without voice-over");
+    return;
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [id, text] of Object.entries(NARRATION)) {
+    const wav = path.join(dir, `${id}.wav`);
+    execFileSync(PIPER, ["-m", VOICE_MODEL, "-f", wav, "--length-scale", "1.0", "--sentence-silence", "0.35"], { input: text, stdio: ["pipe", "ignore", "ignore"] });
+    DUR[id] = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", wav], { encoding: "utf8" }).trim());
+  }
+  ctx.voiceDir = dir;
+  console.log(`voice-over: ${Object.keys(DUR).length} beats, ${Object.values(DUR).reduce((a, b) => a + b, 0).toFixed(0)} s of speech`);
+}
+
+/** Start narration beat `id` once the previous beat has finished; its start time is kept for the audio mix. */
+async function say(page, id) {
+  const wait = (ctx.sayUntil ?? 0) - Date.now();
+  if (wait > 0) await page.waitForTimeout(wait);
+  (ctx.voice ??= []).push({ id, t: (Date.now() - ctx.videoStart) / 1000 });
+  ctx.sayUntil = Date.now() + ((DUR[id] ?? 2.5) + 0.3) * 1000;
+}
+
+async function sayDone(page, extra = 400) {
+  const wait = (ctx.sayUntil ?? 0) - Date.now() + extra;
+  if (wait > 0) await page.waitForTimeout(wait);
+}
 
 // ---------------------------------------------------------------- overlays: pain cards, result banner, callouts
 
@@ -52,6 +141,11 @@ const EXTRA_INIT = `(() => {
       font: 500 21px/1.35 var(--font, Inter, system-ui, sans-serif); pointer-events: none; transition: opacity .35s ease; }
     #sp-demo-result .tag { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px;
       background: var(--accent, #1f5fbf); color: #fff; font-weight: 650; font-size: 17px; letter-spacing: .4px; text-transform: uppercase; }
+    .toaster { display: none !important; }
+    .sp-demo-ripple { position: fixed; z-index: 2147483003; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%;
+      border: 2px solid var(--accent, #1f5fbf); pointer-events: none; animation: sp-ripple .55s ease-out forwards; }
+    @keyframes sp-ripple { to { transform: scale(3.2); opacity: 0; } }
+    .sp-demo-spot.inside span { top: 6px; left: 6px; }
     .sp-demo-spot { position: fixed; z-index: 2147482999; border: 3px solid var(--accent, #1f5fbf); border-radius: 10px; pointer-events: none;
       box-shadow: 0 0 0 4px rgba(31,95,191,.18); transition: opacity .3s ease; }
     .sp-demo-spot span { position: absolute; left: -3px; top: -32px; padding: 3px 10px; border-radius: 6px; background: var(--accent, #1f5fbf);
@@ -65,13 +159,24 @@ const EXTRA_INIT = `(() => {
     document.head.appendChild(s);
   };
   if (document.head) add(); else document.addEventListener("DOMContentLoaded", add);
+  if (!window.__spRipple) {
+    window.__spRipple = true;
+    window.addEventListener("mousedown", (e) => {
+      const r = document.createElement("div");
+      r.className = "sp-demo-ripple";
+      r.style.left = e.clientX + "px";
+      r.style.top = e.clientY + "px";
+      document.body.appendChild(r);
+      setTimeout(() => r.remove(), 700);
+    }, true);
+  }
 })();`;
 
 async function ensureExtra(page) {
   await page.evaluate((init) => (0, eval)(init), EXTRA_INIT);
 }
 
-async function painCard(page, n, problem, cost) {
+async function painCard(page, n, problem, cost, ready = null) {
   await caption(page, "").catch(() => undefined);
   await clearResult(page);
   await card(page, problem, [], null, 0);
@@ -93,7 +198,12 @@ async function painCard(page, n, problem, cost) {
     c.append(b, s);
     box.appendChild(c);
   }, [n, PAINS, cost]);
-  await hold(page, 6000);
+  ctx.pain = n;
+  await page.waitForTimeout(500);
+  await say(page, `p${n}`);
+  await sayDone(page, 500);
+  if (ready) await ready.first().waitFor({ timeout: 30_000 }).catch(() => undefined);
+  await settle(page, 300);
   await uncard(page);
 }
 
@@ -112,7 +222,8 @@ async function result(page, text, ms = 4500) {
     d.append(tag, s);
     document.body.appendChild(d);
   }, text);
-  await hold(page, ms);
+  await say(page, `p${ctx.pain}r`);
+  await sayDone(page, 700);
   await clearResult(page);
 }
 
@@ -134,6 +245,7 @@ async function spot(page, locator, label = "") {
       const d = document.createElement("div");
       d.className = "sp-demo-spot";
       const top = Math.max(b.y - 6, 36);
+      if (top < 110) d.classList.add("inside");
       d.style.cssText = `left:${b.x - 6}px;top:${top}px;width:${b.width + 12}px;height:${Math.min(b.height + 12, window.innerHeight - top - 120)}px`;
       if (label) {
         const s = document.createElement("span");
@@ -177,6 +289,19 @@ async function goWs(page, ws, url) {
   await settle(page);
 }
 
+/** Part 11 "Reason for change" dialog, when the plant asks for one. */
+async function reasonDialog(page, text) {
+  const dlg = page.getByRole("dialog").filter({ hasText: /Reason for change/ });
+  if (!(await dlg.waitFor({ timeout: 3000 }).then(() => true, () => false))) return;
+  await captionAtTop(page, true);
+  await dlg.locator("textarea, input[type=text]").first().click();
+  await page.keyboard.type(text, { delay: 12 });
+  await glide(page, dlg.getByRole("button", { name: /Save with reason|Save|Confirm/ }).last(), { click: true });
+  await dlg.waitFor({ state: "hidden", timeout: 15_000 }).catch(() => page.keyboard.press("Escape"));
+  await captionAtTop(page, false);
+  await settle(page, 800);
+}
+
 /** Fill and submit the electronic-signature dialog that is open. */
 async function sign(page, comment) {
   const dlg = tid(page, "esig-dialog");
@@ -189,12 +314,12 @@ async function sign(page, comment) {
   const pw = tid(page, "esig-password");
   if (await pw.count()) {
     await pw.click();
-    await page.keyboard.type(PASSWORD, { delay: 20 });
+    await page.keyboard.type(PASSWORD, { delay: 12 });
   }
   const c = tid(page, "esig-comment");
   if (comment && (await c.count())) {
     await c.click();
-    await page.keyboard.type(comment, { delay: 18 });
+    await page.keyboard.type(comment, { delay: 12 });
   }
   await hold(page, 900);
   await glide(page, tid(page, "esig-submit"), { click: true });
@@ -213,7 +338,9 @@ async function sceneTitle(page) {
     "Demo with fictional data. All plants, products, people, customers and suppliers are invented.", 0);
   ctx.trimStart = (Date.now() - ctx.videoStart) / 1000;
   await settle(page, 0);
-  await hold(page, 7000);
+  await page.waitForTimeout(800);
+  await say(page, "title");
+  await sayDone(page, 700);
   await uncard(page);
 }
 
@@ -222,6 +349,7 @@ async function painLate(page) {
   await painCard(page, 1, "Nobody can say which orders are late, or why.",
     "Every morning starts with phone calls and spreadsheets to find the problem before the customer does.");
   await tid(page, "tile-otd").waitFor({ timeout: 30_000 });
+  await say(page, "p1a");
   await caption(page, "One dashboard for the plant: on-time delivery, load against capacity, material risk and quality.");
   await spot(page, tid(page, "tile-otd"), "On-time delivery");
   await glide(page, tid(page, "tile-otd").getByTestId("tile-status"), { scroll: false });
@@ -230,6 +358,7 @@ async function painLate(page) {
   await glide(page, tid(page, "tile-material_risk").getByTestId("tile-status"), { scroll: false });
   await hold(page, 2500);
   await go(page, "/mfg/mrp");
+  await say(page, "p1b");
   await caption(page, "MRP nets forecast and customer orders through the bill of materials, in one run.");
   await glide(page, tid(page, "mrp-new-run"), { click: true });
   await tid(page, "mrp-run-form").waitFor();
@@ -238,6 +367,7 @@ async function painLate(page) {
   await page.waitForURL(/\/mfg\/mrp\/runs\/[^/]+/, { timeout: 120_000 });
   await tid(page, "run-summary").waitFor({ timeout: 120_000 });
   await settle(page);
+  await say(page, "p1c");
   await caption(page, "Each late order shows why: the limiting part and the reason, traced down the BOM.");
   await spot(page, tid(page, "run-late-demand"), "Why late");
   await glide(page, tid(page, "run-late-demand"));
@@ -249,26 +379,30 @@ async function painForecast(page) {
   await go(page, "/mfg/forecast");
   await painCard(page, 2, "Forecasts are guesses, and overrides live in someone's inbox.",
     "Nobody knows which number was changed, by whom, or why, so the plan is argued about instead of used.");
+  await say(page, "p2a");
   await caption(page, "Statistical forecasts are fitted per product from shipment history; no model settings needed.");
-  await hold(page, 2000);
-  await glide(page, tid(page, "fc-run"), { click: true });
-  await glide(page, tid(page, "fc-run-start"), { click: true });
-  await page.waitForFunction(() => document.querySelector('[data-testid="fc-version-status"]')?.getAttribute("data-status") === "draft", null, { timeout: 120_000 }).catch(() => undefined);
-  await settle(page, 800);
+  if ((await tid(page, "fc-version-status").first().getAttribute("data-status").catch(() => null)) !== "draft") {
+    const sel = page.locator("select").filter({ has: page.locator("option", { hasText: /Draft/ }) }).first();
+    const v = await sel.locator("option").evaluateAll((o) => o.filter((x) => /Draft/i.test(x.textContent ?? "")).map((x) => x.value)).catch(() => []);
+    if (v[0]) await sel.selectOption(v[0]);
+    await settle(page, 800);
+  }
   await tid(page, "fc-search").fill(ctx.syr10.part_number);
   await hold(page, 500);
   await glide(page, tid(page, "fc-item-row").filter({ hasText: ctx.syr10.part_number }), { click: true });
   await tid(page, "fc-panel").waitFor();
   await settle(page, 800);
+  await say(page, "p2b");
   await caption(page, "History, model fit and forecast side by side. The planner overrides one month and states why.");
   await hold(page, 2500);
   const cell = tid(page, "fc-final-cell").nth(2);
   await glide(page, cell, { click: true });
   await tid(page, "fc-ov-value").fill("3200000");
   await tid(page, "fc-ov-reason").click();
-  await page.keyboard.type("Provincial tender awarded for Q1", { delay: 30 });
+  await page.keyboard.type("Provincial tender awarded for Q1", { delay: 15 });
   await hold(page, 500);
   await glide(page, tid(page, "fc-override-save"), { click: true });
+  await reasonDialog(page, "Provincial tender awarded for Q1");
   await settle(page, 1500);
   await spot(page, tid(page, "fc-overrides"), "Override with reason");
   await glide(page, tid(page, "fc-overrides"), { optional: true });
@@ -281,6 +415,7 @@ async function painStock(page) {
   await painCard(page, 3, "Stockouts on one product, shelves full of another.",
     "Safety stock was set years ago by gut feel, so cash is tied up in the wrong items while lines wait for the right ones.");
   await tid(page, "ss-matrix").waitFor({ timeout: 30_000 });
+  await say(page, "p3a");
   await caption(page, "Safety stock proposals by ABC / XYZ class, from forecast error, lead time and a target service level.");
   await spot(page, tid(page, "ss-matrix"), "Service level by class");
   await glide(page, tid(page, "ss-matrix"));
@@ -289,11 +424,12 @@ async function painStock(page) {
   const all = tid(page, "ss-page").getByTestId("vt-select-all");
   await glide(page, all, { click: true });
   await tid(page, "ss-bulk").waitFor();
+  await say(page, "p3b");
   await caption(page, "Nothing changes until a manager approves; the approval and its reason are recorded.");
   await glide(page, tid(page, "ss-approve"), { click: true });
   await tid(page, "ss-reason").waitFor();
   await captionAtTop(page, true);
-  await page.keyboard.type("Reviewed with materials team, weekly S&OP", { delay: 25 });
+  await page.keyboard.type("Reviewed with materials team, weekly S&OP", { delay: 15 });
   await hold(page, 500);
   await glide(page, page.getByRole("dialog").getByRole("button", { name: "Approve" }), { click: true });
   if (await tid(page, "esig-dialog").count()) await sign(page, "Safety stock proposals reviewed");
@@ -306,11 +442,10 @@ async function painCapacity(page) {
   await go(page, "/mfg/schedule");
   await painCard(page, 4, "Capacity surprises show up on the shop floor, not in the plan.",
     "A press goes down and planners rebuild the schedule in spreadsheets while orders slip.");
+  await say(page, "p4a");
   await caption(page, "A finite-capacity schedule of presses and assembly lines on their real shifts, in one click.");
-  await glide(page, tid(page, "aps-new-run"), { click: true });
-  await tid(page, "aps-run-form").waitFor();
-  await tid(page, "aps-label").fill("Replan after press outage");
-  await glide(page, tid(page, "aps-run-submit"), { click: true });
+  const runLink = page.getByRole("link", { name: /Replan after press outage/ }).first();
+  if (!(await glide(page, runLink, { click: true, optional: true }))) await go(page, `/mfg/schedule/runs/${ctx.apsRun}`);
   await page.waitForURL(/\/mfg\/schedule\/runs\/[^/]+/, { timeout: 120_000 });
   await tid(page, "aps-summary").waitFor({ timeout: 120_000 });
   await settle(page);
@@ -320,12 +455,14 @@ async function painCapacity(page) {
   await glide(page, tid(page, "aps-tab-gantt"), { click: true });
   await tid(page, "gantt-canvas").waitFor();
   const grp = (code) => ctx.groups.find((g) => g.code === code)?.id;
-  if (grp("MOULD")) await tid(page, "gantt-group").selectOption(grp("MOULD")).catch(() => undefined);
+  if (grp(GANTT_GROUP)) await tid(page, "gantt-group").selectOption(grp(GANTT_GROUP)).catch(() => undefined);
   await settle(page, 800);
-  await caption(page, "The Gantt shows every press, shift by shift, so the bottleneck is visible before it bites.");
+  await say(page, "p4b");
+  await caption(page, "The Gantt shows every work centre, shift by shift, so the bottleneck is visible before it bites.");
   await hold(page, 4000);
   const allow = tid(page, "aps-rerun-allow");
   if (await allow.count()) {
+    await say(page, "p4c");
     await caption(page, "What if we add overtime? Re-run and compare: lateness saved against overtime hours and cost.");
     await glide(page, allow, { click: true });
     await page.waitForURL(/\/compare/, { timeout: 120_000 });
@@ -342,6 +479,7 @@ async function painChangeover(page) {
   await go(page, "/mfg/rate");
   await painCard(page, 5, "Changeovers and cleanroom cleaning quietly eat capacity.",
     "Lines switch sizes too often, and every changeover is hours of lost output nobody planned for.");
+  await say(page, "p5a");
   await caption(page, "Rate planning groups production into campaigns by size and gauge, with changeovers and cleaning planned in.");
   await hold(page, 2500);
   const runs = tid(page, "rate-runs").locator("a");
@@ -353,21 +491,20 @@ async function painChangeover(page) {
   await glide(page, tid(page, "rate-tab-gantt"), { click: true });
   await tid(page, "rate-gantt").waitFor();
   await settle(page, 800);
+  await say(page, "p5b");
   await caption(page, "The campaign Gantt: long runs of one size, with each changeover and cleaning block shown explicitly.");
   await spot(page, tid(page, "rate-gantt"), "Campaigns and changeovers");
   await hold(page, 5500);
   await unspot(page);
-  await glide(page, tid(page, "rate-tab-grid"), { click: true, optional: true });
-  await caption(page, "The daily grid shows what each line makes against its rate.");
-  await hold(page, 3000);
   await result(page, "Fewer, planned changeovers, and their cost visible before the plan is published.");
 }
 
 async function painSterile(page) {
   await go(page, "/mfg/sterilisation");
   await painCard(page, 6, "Sterilisation is the bottleneck nobody schedules.",
-    "Finished product waits for an EtO chamber and then for release, and the delay surfaces only at shipping.");
+    "Finished product waits for an EtO chamber and then for release, and the delay surfaces only at shipping.", tid(page, "ster-timeline"));
   await tid(page, "ster-timeline").waitFor({ timeout: 30_000 });
+  await say(page, "p6a");
   await caption(page, "EtO loads per chamber: cycle, aeration and QA release, on one timeline with the lots inside each load.");
   await spot(page, tid(page, "ster-timeline"), "Chamber timeline");
   await glide(page, tid(page, "ster-timeline"));
@@ -375,13 +512,14 @@ async function painSterile(page) {
   await unspot(page);
   const rel = tid(page, "ster-release").first();
   if (await rel.count()) {
+    await say(page, "p6b");
     await caption(page, "Releasing a load is an electronic signature with its meaning; the lots come off hold at once.");
     await glide(page, rel, { click: true });
     const early = tid(page, "ster-early-reason");
     await tid(page, "esig-dialog").waitFor();
-    if (await early.count()) {
+    if (await early.waitFor({ timeout: 4000 }).then(() => true, () => false)) {
       await early.click();
-      await page.keyboard.type("Parametric release data reviewed; customer order due", { delay: 18 });
+      await page.keyboard.type("Parametric release data reviewed; customer order due", { delay: 12 });
     }
     await sign(page, "Biological indicators negative; cycle parameters within limits");
   }
@@ -393,6 +531,7 @@ async function painNetwork(page) {
   await painCard(page, 7, "Several plants, one customer, and tariffs that change overnight.",
     "Sourcing decisions are made per plant, and duty exposure is discovered after the goods have shipped.");
   await tid(page, "net-diagram").waitFor({ timeout: 30_000 }).catch(() => undefined);
+  await say(page, "p7a");
   await caption(page, "The network view: two plants and a distribution centre, the lanes between them and their sourcing rules.");
   await spot(page, tid(page, "net-diagram"), "Plant network");
   await hold(page, 4500);
@@ -401,9 +540,10 @@ async function painNetwork(page) {
     await go(page, `/mfg/sop/cycles/${ctx.cycle}/compare`);
     await tid(page, "sop-compare").waitFor({ timeout: 30_000 }).catch(() => undefined);
     await settle(page, 800);
+    await say(page, "p7b");
     await caption(page, "In the monthly S&OP cycle, scenarios such as a new line or dual sourcing are compared side by side.");
-    await spot(page, tid(page, "sop-compare-table"), "Scenario comparison");
-    await glide(page, tid(page, "sop-compare-table"), { optional: true });
+    await spot(page, tid(page, "sop-compare"), "Scenario comparison");
+    await glide(page, tid(page, "sop-compare"), { optional: true });
     await hold(page, 5000);
     await unspot(page);
   }
@@ -411,12 +551,15 @@ async function painNetwork(page) {
     await go(page, `/mfg/trade/reports/${ctx.report}`);
     await tid(page, "trade-report").waitFor({ timeout: 30_000 }).catch(() => undefined);
     await settle(page, 800);
+    await say(page, "p7c");
     await caption(page, "Domestic-content tracking per family: lots that miss a sourcing milestone are flagged with the reason.");
-    await spot(page, tid(page, "trd-at-risk"), "At risk");
-    await glide(page, tid(page, "trd-at-risk"), { optional: true });
+    const below = page.getByText(/Lots below the minimum/).locator("xpath=..");
+    await spot(page, below, "Below the milestone");
+    await glide(page, page.getByText(/Lots below the minimum/), { optional: true });
     await hold(page, 5000);
   } else {
     await go(page, "/mfg/trade/tariffs");
+    await say(page, "p7c");
     await caption(page, "Tariff layers, exchange rates and country risk are kept per item and lane, ready for scenarios.");
     await hold(page, 4500);
   }
@@ -426,8 +569,11 @@ async function painNetwork(page) {
 async function painBatchRecord(page) {
   await goWs(page, ctx.qc, "/mfg/dhr");
   await painCard(page, 8, "Paper batch records hold up lot release.",
-    "QA reads every page of every record to find the few lines that matter, and finished lots wait in quarantine.");
+    "QA reads every page of every record to find the few lines that matter, and finished lots wait in quarantine.", tid(page, "dhr-queue-summary"));
   await tid(page, "dhr-queue-page").waitFor({ timeout: 30_000 });
+  await tid(page, "dhr-queue-summary").waitFor({ timeout: 30_000 }).catch(() => undefined);
+  await settle(page, 600);
+  await say(page, "p8a");
   await caption(page, "Device history records are assembled automatically from the shop-floor data of each lot.");
   await spot(page, tid(page, "dhr-queue-summary"), "Review queue");
   await hold(page, 3500);
@@ -436,6 +582,7 @@ async function painBatchRecord(page) {
     await go(page, `/mfg/dhr/${ctx.dhr}`);
     await tid(page, "dhr-record-page").waitFor({ timeout: 30_000 });
     await settle(page, 800);
+    await say(page, "p8b");
     await caption(page, "Review by exception: the reviewer sees only deviations, such as an operation over its time limit.");
     await spot(page, tid(page, "dhr-exceptions"), "Exceptions only");
     await glide(page, tid(page, "dhr-exceptions"), { optional: true });
@@ -446,34 +593,37 @@ async function painBatchRecord(page) {
       await glide(page, start, { click: true });
       await settle(page, 1000);
       if (await page.getByRole("dialog").count()) {
-        await page.keyboard.type("Routine review", { delay: 20 });
+        await page.keyboard.type("Routine review", { delay: 12 });
         await glide(page, page.getByRole("dialog").getByRole("button").last(), { click: true });
         if (await tid(page, "esig-dialog").count()) await sign(page, "");
         await settle(page, 1000);
       }
     }
     const disp = tid(page, "dhr-exc-disp");
-    for (let i = 0; i < 3 && (await disp.count()); i++) {
-      await glide(page, disp.first(), { click: true });
-      await tid(page, "dhr-disp-form").waitFor({ timeout: 5000 });
+    for (let i = 0; i < 1 && (await tid(page, "dhr-disp-form").count()); i++) {
+      await glide(page, disp.first(), { click: true, optional: true });
+      await tid(page, "dhr-disp-form").first().waitFor({ timeout: 5000 });
       if (i === 0) await caption(page, "Each exception gets a disposition and a comment; the rest of the record needs no reading.");
-      const sel = tid(page, "dhr-disp-select");
+      const sel = tid(page, "dhr-disp-select").first();
       const opts = await sel.locator("option").evaluateAll((o) => o.map((x) => x.value).filter(Boolean));
       if (opts.length) await sel.selectOption(opts[0]);
-      await tid(page, "dhr-disp-comment").click();
+      await tid(page, "dhr-disp-comment").first().click();
       await page.keyboard.type("Reviewed against the process limits and the deviation record", { delay: 12 });
-      await glide(page, tid(page, "dhr-disp-save"), { click: true });
+      await glide(page, tid(page, "dhr-disp-save").first(), { click: true });
+      await reasonDialog(page, "Late entry reviewed against the shift log; product unaffected");
       if (await tid(page, "esig-dialog").count()) await sign(page, "");
       await settle(page, 1000);
     }
     const rel = tid(page, "dhr-release");
     if ((await rel.count()) && (await rel.isEnabled())) {
+      await say(page, "p8c");
       await caption(page, "Release is two signed steps: the reviewer signs first, then a second person signs the release.");
       await glide(page, rel, { click: true });
       await sign(page, "Record reviewed by exception; all exceptions dispositioned");
       await spot(page, tid(page, "dhr-release-bar"), "Step 1 signed");
       await hold(page, 3000);
     } else {
+      await say(page, "p8c");
       await caption(page, "Release is two signed steps: the reviewer signs first, then a second person signs the release.");
       await spot(page, tid(page, "dhr-release-bar"), "Two-step signed release");
       await hold(page, 4000);
@@ -486,24 +636,22 @@ async function painLabels(page) {
   await go(page, "/mfg/labels/jobs");
   await painCard(page, 9, "Label mix-ups are found by the customer.",
     "A wrong or extra UDI label means a recall risk, and counting labels by hand does not catch it.");
+  await say(page, "p9a");
   await caption(page, "Every label print job is tied to its lot, template and UDI, and printed from approved templates only.");
   await hold(page, 3000);
   if (ctx.job) {
     await go(page, `/mfg/labels/jobs/${ctx.job}`);
     await tid(page, "label-job-page").waitFor({ timeout: 30_000 });
     await settle(page, 800);
+    await say(page, "p9b");
     await caption(page, "Reconciliation: printed, used, destroyed and returned labels must add up; a difference needs an explanation.");
     await spot(page, tid(page, "job-totals"), "Label reconciliation");
     await glide(page, tid(page, "job-tot-diff"), { optional: true });
     await hold(page, 4500);
     await unspot(page);
-    const rec = tid(page, "job-reconcile");
-    if (await rec.count()) {
-      await glide(page, rec, { click: true });
-      await sign(page, "One label torn at the applicator and discarded at the line");
-      await caption(page, "The job is closed with a signed explanation, and the difference stays on the record.");
-      await hold(page, 3500);
-    }
+    await spot(page, tid(page, "job-reconcile"), "Signed reconciliation");
+    await glide(page, tid(page, "job-reconcile"), { optional: true });
+    await hold(page, 2500);
   }
   await result(page, "Every printed label is accounted for before the lot ships.");
 }
@@ -515,7 +663,9 @@ async function sceneEnd(page) {
     "See what is late and why. Forecast with reasons. Size stock from data.",
     "Plan capacity, campaigns and sterilisation. Weigh the network and tariffs.",
     "Review records by exception and reconcile every label.",
-  ], "Demo with fictional data. Features shown as implemented in the current build.", 8000 * PACE);
+  ], "Demo with fictional data. Features shown as implemented in the current build.", 600);
+  await say(page, "end");
+  await sayDone(page, 2500);
 }
 
 const SCENES = [
@@ -608,6 +758,15 @@ async function setup(db) {
     const done = await waitRun("aps", run.id);
     await api("POST", `/aps/runs/${run.id}/publish`, {}, { "If-Match": `"${done.row_version}"` });
   });
+  await soft("replan run", async () => {
+    const run = await api("POST", "/aps/runs", { label: "Replan after press outage" });
+    await waitRun("aps", run.id);
+    ctx.apsRun = run.id;
+  });
+  await soft("forecast draft", async () => {
+    const run = await api("POST", "/forecast/runs", {});
+    await waitRun("forecast", run.id);
+  });
   await soft("rate plan", async () => {
     const runs = (await api("GET", "/rate/runs?limit=20")).items;
     ctx.ratePlan = (runs.find((r) => r.published) ?? runs[0])?.id;
@@ -631,6 +790,10 @@ async function setup(db) {
       await api("POST", `/udi/devices/${d.id}/approve`, { signature: { meaning, content_hash: pv.content_hash, username: PLANNER.email, password: PASSWORD, comment: "Demo data" } });
     }
   });
+  await soft("label assignments", () => api("PUT", "/labels/assignments", { rows: [
+    { item_id: ctx.syr03.id, level: "each", template_code: "SYR-EACH" },
+    { item_id: ctx.syr03.id, level: "case", template_code: "SYR-CASE" },
+  ] }, reason));
   await soft("label job", async () => {
     const lot = lots[0];
     const job = await api("POST", "/labels/jobs", { item_id: ctx.syr03.id, level: "each", lot_id: lot.id, qty: 500, output: "pdf", target: "download" }, reason);
@@ -662,6 +825,7 @@ async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   const rawDir = path.join(OUT, ".raw-painpoints");
   fs.rmSync(rawDir, { recursive: true, force: true });
+  synthesise(path.join(OUT, ".voice-painpoints"));   // before the servers: no idle keep-alive sockets meanwhile
   const servers = await startServers({ log: Boolean(process.env.DEMO_LOG), accounts: true });
   try {
     await setup(servers.db);
@@ -716,9 +880,18 @@ async function main() {
     fs.writeFileSync(path.join(OUT, "painpoints-scenes.json"), JSON.stringify(marks.map((m) => ({ ...m, at_s: Math.max(0, +(m.at_s - shift).toFixed(1)) })), null, 2));
     fs.rmSync(rawDir, { recursive: true, force: true });
     toMp4(webm, trim);
+    writeNarration(path.join(OUT, "painpoints-narration.md"));
   } finally {
     if (!args.includes("--keep-servers")) servers.stop();
   }
+}
+
+function writeNarration(file) {
+  const lines = ["# SuperPlanner pain-point video: narration", "",
+    "Voice-over of `superplanner-painpoints.mp4`, generated by `frontend/demo/record-painpoints.mjs` (one beat per line, in order).",
+    "Fictional sample data; no customer names; no compliance or validation claims.", ""];
+  for (const [id, text] of Object.entries(NARRATION)) lines.push(`- **${id}**: ${text}`);
+  fs.writeFileSync(file, lines.join("\n") + "\n");
 }
 
 /** The bundled Chromium of this Playwright version, else the newest preinstalled one (no download). */
@@ -737,7 +910,20 @@ function launchOptions() {
 
 function toMp4(webm, trim = 0) {
   const mp4 = webm.replace(/\.webm$/, ".mp4");
-  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-ss", trim.toFixed(2), "-i", webm, "-vf", `scale=${OUT_SIZE.replace("x", ":")}:flags=lanczos`, "-c:v", "libx264", "-preset", "slow", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart", mp4]);
+  const vf = `fps=30,scale=${OUT_SIZE.replace("x", ":")}:flags=lanczos`;
+  const beats = (ctx.voice ?? []).filter((b) => ctx.voiceDir && fs.existsSync(path.join(ctx.voiceDir, `${b.id}.wav`)));
+  const a = ["-y", "-loglevel", "error", "-ss", trim.toFixed(2), "-i", webm];
+  if (beats.length) {
+    // each beat at its recorded start (relative to the trimmed video), mixed, then loudness-normalised to -16 LUFS
+    for (const b of beats) a.push("-i", path.join(ctx.voiceDir, `${b.id}.wav`));
+    const parts = beats.map((b, i) => `[${i + 1}:a]aresample=48000,adelay=${Math.max(0, Math.round((b.t - trim) * 1000))}:all=1[a${i}]`);
+    const mix = `${beats.map((_, i) => `[a${i}]`).join("")}amix=inputs=${beats.length}:normalize=0:dropout_transition=0,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[aout]`;
+    a.push("-filter_complex", `[0:v]${vf}[vout];${parts.join(";")};${mix}`, "-map", "[vout]", "-map", "[aout]", "-c:a", "aac", "-b:a", "160k", "-shortest");
+  } else {
+    a.push("-vf", vf);
+  }
+  a.push("-c:v", "libx264", "-preset", "medium", "-crf", "21", "-pix_fmt", "yuv420p", "-r", "30", "-movflags", "+faststart", mp4);
+  execFileSync("ffmpeg", a);
   fs.rmSync(webm, { force: true });
   console.log(`video: ${mp4}`);
 }

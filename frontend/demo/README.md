@@ -38,3 +38,12 @@ filters, so the scene opens a CAPA directly.
 
 Record from a clean checkout (for example a `git worktree` of a commit) when other work is in progress in the tree:
 the dev server serves whatever is on disk.
+
+## Pain-point video (`record-painpoints.mjs`)
+
+`node demo/record-painpoints.mjs --piper <piper bin> --voice <en_US voice .onnx>` records "Production planning without
+the firefighting" (about 5.5 minutes, 9 pain points: pain card, the app resolving it, a result banner) on the
+`meddev_m10` organisation sample, with a Piper voice-over (one beat per narration line, mixed at -16 LUFS). Without
+`--piper/--voice` the video is silent. Writes `superplanner-painpoints.mp4`, `painpoints-scenes.json` and
+`painpoints-narration.md`. Piper and its voice are not project dependencies: install them outside the repo
+(`pip install piper-tts`; voices from the rhasspy/piper GitHub releases).
