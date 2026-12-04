@@ -684,16 +684,8 @@ const SCENES = [
 
 // ---------------------------------------------------------------- setup
 
-// `manage.py load-org-sample` in this build does not install the ownership hooks before loading (its plants get no
-// owner); the wrapper installs them first, as `load-sample` does, then runs the regular command.
 const MANAGE = `import sys
 import superplanner.manage as m
-from superplanner.api.db.ownership import install
-_orig = m.cmd_load_org_sample
-def _wrapped(db, settings, args, out):
-    install(db, single_user=False)
-    return _orig(db, settings, args, out)
-m.cmd_load_org_sample = _wrapped
 sys.exit(m.main(sys.argv[1:]))`;
 
 function cli(db, argv) {

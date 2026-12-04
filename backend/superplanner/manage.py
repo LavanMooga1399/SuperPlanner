@@ -575,6 +575,7 @@ def cmd_load_org_sample(db: Database, settings: Settings, args: argparse.Namespa
         raise CommandError("unknown organisation sample (choose from meddev_m9, meddev_m10)")
     if not args.replace:
         raise CommandError("the sample replaces the data of the QC, US1 and DCUS plants: pass --replace")
+    _owned(db)                                   # plants and their rows must be owner-stamped, as `load-sample` does
     with db.read() as s:
         uid = _user_by_email(s, args.email).id
     try:
